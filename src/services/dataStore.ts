@@ -29,6 +29,7 @@ import {
   INITIAL_POSITIONS,
   INITIAL_EMPLOYEES,
   INITIAL_JOB_DESCRIPTIONS,
+  INITIAL_SMART_OBJECTIVES,
   INITIAL_TEMP_ACCESS,
   INITIAL_ORG_HISTORY,
   INITIAL_DC_HISTORY,
@@ -44,7 +45,13 @@ export function getInitialLocalState(): AppState {
     if (raw) {
       const parsed = JSON.parse(raw) as AppState;
       if (parsed && Array.isArray(parsed.gerencias) && Array.isArray(parsed.positions)) {
-        return parsed;
+        return {
+          ...parsed,
+          smartObjectives:
+            Array.isArray(parsed.smartObjectives) && parsed.smartObjectives.length > 0
+              ? parsed.smartObjectives
+              : INITIAL_SMART_OBJECTIVES,
+        };
       }
     }
   } catch {
@@ -55,6 +62,7 @@ export function getInitialLocalState(): AppState {
     positions: INITIAL_POSITIONS,
     employees: INITIAL_EMPLOYEES,
     jobDescriptions: INITIAL_JOB_DESCRIPTIONS,
+    smartObjectives: INITIAL_SMART_OBJECTIVES,
     temporaryAccess: INITIAL_TEMP_ACCESS,
     orgChartHistory: INITIAL_ORG_HISTORY,
     dcHistory: INITIAL_DC_HISTORY,
@@ -83,7 +91,7 @@ export async function loginWithEmail(email: string, password: string): Promise<U
     const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
     const profileSnap = await getDoc(doc(db, 'users', cred.user.uid));
     if (!profileSnap.exists()) {
-      throw new Error('Tu usuario autenticado no tiene perfil de rol asignado en Cloud Firestore.');
+      throw new Error('Tu usuario autenticado no tiene perfil de rol asignado en la plataforma.');
     }
     const profile = profileSnap.data() as Omit<UserProfile, 'uid' | 'email' | 'emailVerified'>;
     return {
@@ -123,7 +131,7 @@ export async function requestPasswordReset(
     await sendPasswordResetEmail(auth, cleanEmail);
     return {
       mode: 'firebase',
-      message: `Se envió el enlace oficial de restablecimiento a ${cleanEmail} vía Firebase Authentication.`,
+      message: `Se envió el enlace oficial de restablecimiento a ${cleanEmail}. Revise su bandeja corporativa.`,
     };
   }
   const exists = DEMO_USERS.some((u) => u.email.toLowerCase() === cleanEmail);
@@ -132,7 +140,7 @@ export async function requestPasswordReset(
   }
   return {
     mode: 'demo',
-    message: `Correo de recuperación y verificación despachado a ${cleanEmail}. (Clave de demostración: LaSante2026!).`,
+    message: `Correo de recuperación y verificación despachado a ${cleanEmail}. (Clave de acceso: LaSante2026!).`,
   };
 }
 
@@ -190,6 +198,7 @@ export async function loadAllCollections(): Promise<AppState> {
     'positions',
     'employees',
     'jobDescriptions',
+    'smartObjectives',
     'temporaryAccess',
     'orgChartHistory',
     'dcHistory',

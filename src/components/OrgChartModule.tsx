@@ -1,8 +1,9 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import {
   Network,
   Users,
   Eye,
+  EyeOff,
   Palette,
   Printer,
   Image as ImageIcon,
@@ -21,15 +22,21 @@ import {
   Lock,
   ChevronDown,
   ChevronRight,
+  Expand,
+  Maximize,
+  SlidersHorizontal,
+  Move,
 } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import StatusBadge from './StatusBadge';
 import SignatureModal from './SignatureModal';
+import ApprovalTimeline, { getOrgLifecycle } from './ApprovalTimeline';
 import { ROLES, POSITION_LEVELS, isManagerialLevel } from '../utils/rbac';
 import {
   exportOrgChartAsPng,
   exportOrgChartAsSvg,
   exportOrgChartAsVisualPdf,
+  filterPositionsForVacancyMode,
 } from '../services/exportService';
 import type {
   AppState,
@@ -67,17 +74,17 @@ const VIEW_MODES: Array<{ id: OrgViewMode; label: string }> = [
   { id: 'hybrid_gerencial', label: '3. Ocupante hasta nivel gerencial / cantidad hacia abajo' },
 ];
 
-const PALETTES: Array<{ id: OrgPalette; label: string; bg: string; topBg: string }> = [
-  { id: 'institucional', label: 'Institucional Azul & Lila', bg: 'bg-[#F8FAFC]', topBg: 'bg-[#1E3A8A] border-[#1E3A8A]' },
-  { id: 'clinico', label: 'Clínico Esmeralda', bg: 'bg-[#ECFDF5]/60', topBg: 'bg-[#047857] border-[#047857]' },
-  { id: 'ejecutivo', label: 'Morado Corporativo', bg: 'bg-[#F5F3FF]/50', topBg: 'bg-[#6D28D9] border-[#6D28D9]' },
-  { id: 'auditoria', label: 'Monocromo Auditoría', bg: 'bg-white', topBg: 'bg-slate-700 border-slate-700' },
+const PALETTES: Array<{ id: OrgPalette; label: string; bg: string; topBg: string; accentBar: string }> = [
+  { id: 'institucional', label: 'Institucional Azul & Lila', bg: 'bg-[#F8FAFC]', topBg: 'bg-[#1E3A8A] border-[#1E3A8A]', accentBar: 'bg-[#059669]' },
+  { id: 'clinico', label: 'Clínico Esmeralda', bg: 'bg-[#ECFDF5]/60', topBg: 'bg-[#047857] border-[#047857]', accentBar: 'bg-[#1D4ED8]' },
+  { id: 'ejecutivo', label: 'Morado Corporativo', bg: 'bg-[#F5F3FF]/50', topBg: 'bg-[#6D28D9] border-[#6D28D9]', accentBar: 'bg-[#1D4ED8]' },
+  { id: 'auditoria', label: 'Monocromo Auditoría', bg: 'bg-white', topBg: 'bg-slate-700 border-slate-700', accentBar: 'bg-slate-500' },
 ];
 
 const CARD_STYLES: Array<{ id: OrgCardStyle; label: string; widthClass: string }> = [
-  { id: 'clasico', label: 'Clásico Corporativo', widthClass: 'w-[228px] p-3' },
-  { id: 'compacto', label: 'Compacto', widthClass: 'w-[196px] px-3 py-2.5' },
-  { id: 'detallado', label: 'Tarjeta Detallada', widthClass: 'w-[248px] p-3.5' },
+  { id: 'clasico', label: 'Clásico Corporativo', widthClass: 'w-[244px] px-3.5 py-3' },
+  { id: 'compacto', label: 'Compacto', widthClass: 'w-[214px] px-3 py-2.5' },
+  { id: 'detallado', label: 'Tarjeta Detallada', widthClass: 'w-[266px] px-4 py-3.5' },
 ];
 
 export default function OrgChartModule({
@@ -103,6 +110,9 @@ export default function OrgChartModule({
   const [viewMode, setViewMode] = useState<OrgViewMode>('hybrid_gerencial');
   const [palette, setPalette] = useState<OrgPalette>('institucional');
   const [cardStyle, setCardStyle] = useState<OrgCardStyle>('clasico');
+  const [hideVacancies, setHideVacancies] = useState(false);
+  const [showStylePanel, setShowStylePanel] = useState(false);
+  const [fullscreenMode, setFullscreenMode] = useState(false);
   const [collapsedNodes, setCollapsedNodes] = useState<Record<string, boolean>>({});
   const [selectedPositionId, setSelectedPositionId] = useState<string | null>(null);
   const [drawerTab, setDrawerTab] = useState<'ocupantes' | 'dc_vigente' | 'dc_editable' | 'historial'>('ocupantes');
@@ -113,6 +123,19 @@ export default function OrgChartModule({
   const [editingSalary, setEditingSalary] = useState<SalaryOffer | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'svg' | 'png' | 'pdf' | null>(null);
   const [zoomPct, setZoomPct] = useState<number>(100);
+
+  // Referencias para desplazamiento fluido (pan/drag), ajuste a pantalla y pinch-to-zoom táctil
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const treeInnerRef = useRef<HTMLDivElement | null>(null);
+  const dragStateRef = useRef<{ active: boolean; startX: number; startY: number; scrollLeft: number; scrollTop: number; moved: boolean }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    scrollLeft: 0,
+    scrollTop: 0,
+    moved: false,
+  });
+  const pinchRef = useRef<{ dist: number; baseZoom: number } | null>(null);
 
   const [newPosForm, setNewPosForm] = useState({
     code: '',
@@ -132,10 +155,17 @@ export default function OrgChartModule({
   const activePalette = PALETTES.find((p) => p.id === palette) ?? PALETTES[0];
   const activeCardStyle = CARD_STYLES.find((c) => c.id === cardStyle) ?? CARD_STYLES[0];
 
-  const visiblePositions = useMemo(() => {
+  const gerenciaPositions = useMemo(() => {
     if (selectedGerenciaId === 'all' && !isManager) return state.positions;
     return state.positions.filter((p) => p.gerenciaId === selectedGerenciaId);
   }, [state.positions, selectedGerenciaId, isManager]);
+
+  const visiblePositions = useMemo(
+    () => filterPositionsForVacancyMode(gerenciaPositions, state.employees, hideVacancies),
+    [gerenciaPositions, state.employees, hideVacancies]
+  );
+
+  const hiddenVacantCount = Math.max(0, gerenciaPositions.length - visiblePositions.length);
 
   const treeRoots = useMemo<TreePositionNode[]>(() => {
     const idSet = new Set(visiblePositions.map((p) => p.id));
@@ -180,20 +210,88 @@ export default function OrgChartModule({
 
   const currentYear = new Date().getFullYear();
 
+  const handleFitToScreen = () => {
+    const vp = viewportRef.current;
+    const inner = treeInnerRef.current;
+    if (!vp || !inner) {
+      setZoomPct(100);
+      return;
+    }
+    const naturalW = inner.scrollWidth / (zoomPct / 100);
+    if (naturalW <= 0) return;
+    const target = Math.floor(((vp.clientWidth - 48) / naturalW) * 100);
+    setZoomPct(Math.max(50, Math.min(100, target)));
+    vp.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const vp = viewportRef.current;
+    if (!vp) return;
+    dragStateRef.current = {
+      active: true,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrollLeft: vp.scrollLeft,
+      scrollTop: vp.scrollTop,
+      moved: false,
+    };
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStateRef.current.active) return;
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const dx = e.clientX - dragStateRef.current.startX;
+    const dy = e.clientY - dragStateRef.current.startY;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragStateRef.current.moved = true;
+    vp.scrollLeft = dragStateRef.current.scrollLeft - dx;
+    vp.scrollTop = dragStateRef.current.scrollTop - dy;
+  };
+
+  const handleCanvasPointerUp = () => {
+    dragStateRef.current.active = false;
+  };
+
+  const handleCanvasTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchRef.current = { dist: Math.hypot(dx, dy), baseZoom: zoomPct };
+    }
+  };
+
+  const handleCanvasTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length === 2 && pinchRef.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const dist = Math.hypot(dx, dy);
+      const ratio = dist / Math.max(1, pinchRef.current.dist);
+      setZoomPct(Math.max(50, Math.min(130, Math.round(pinchRef.current.baseZoom * ratio))));
+    }
+  };
+
+  const handleCanvasTouchEnd = () => {
+    pinchRef.current = null;
+  };
+
   const exportParams = {
     gerencia: currentGerencia,
-    positions: visiblePositions,
+    positions: gerenciaPositions,
     employees: state.employees,
     viewMode,
     palette,
     allGerencias: availableGerencias,
+    hideVacancies,
   };
 
   const handleExportPng = async () => {
     setExportingFormat('png');
     try {
       await exportOrgChartAsPng(exportParams, permissions);
-      onToast?.('Organigrama exportado como esquema gráfico oficial PNG con logo La Santé.');
+      onToast?.(
+        `Organigrama exportado como esquema gráfico oficial PNG${hideVacancies ? ' (Estructura pura sin vacantes)' : ''}.`
+      );
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'Error al exportar PNG.');
     } finally {
@@ -217,7 +315,9 @@ export default function OrgChartModule({
     setExportingFormat('pdf');
     try {
       await exportOrgChartAsVisualPdf(exportParams, permissions);
-      onToast?.('Organigrama exportado en PDF horizontal (landscape) vectorial con membrete y firmas SGI.');
+      onToast?.(
+        `Organigrama exportado en PDF horizontal (landscape) con membrete SGI${hideVacancies ? ' · Estructura pura sin vacantes' : ''}.`
+      );
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'Error al exportar PDF.');
     } finally {
@@ -237,7 +337,7 @@ export default function OrgChartModule({
       sede: newPosForm.sede,
       level: newPosForm.level,
       bandaSG: newPosForm.bandaSG,
-      parentId: newPosForm.parentId || visiblePositions[0]?.id || null,
+      parentId: newPosForm.parentId || gerenciaPositions[0]?.id || null,
       isAdvisory: newPosForm.isAdvisory,
       headcountBudget: Number(newPosForm.headcountBudget) || 1,
       salaryOffer: {
@@ -275,16 +375,16 @@ export default function OrgChartModule({
     const isCollapsed = Boolean(collapsedNodes[node.id]);
 
     let subtitleText = '';
-    if (viewMode === 'title_count') {
-      subtitleText = occupants.length === 0 ? 'Vacante (0)' : `${occupants.length} ocupante${occupants.length === 1 ? '' : 's'}`;
-    } else if (viewMode === 'hybrid_gerencial') {
-      subtitleText = isTop
-        ? occupants.length > 0
+    if (viewMode !== 'title_only') {
+      if (occupants.length === 0) {
+        subtitleText = hideVacancies ? '' : '0 ocupantes';
+      } else if (viewMode === 'title_count') {
+        subtitleText = `${occupants.length} ocupante${occupants.length === 1 ? '' : 's'}`;
+      } else if (viewMode === 'hybrid_gerencial') {
+        subtitleText = isTop
           ? occupants[0].fullName
-          : 'Vacante'
-        : occupants.length === 0
-        ? 'Vacante (0)'
-        : `${occupants.length} ocupante${occupants.length === 1 ? '' : 's'}`;
+          : `${occupants.length} ocupante${occupants.length === 1 ? '' : 's'}`;
+      }
     }
 
     return (
@@ -297,16 +397,17 @@ export default function OrgChartModule({
               setDrawerTab('ocupantes');
               setEditingSalary(null);
             }}
-            className={`${activeCardStyle.widthClass} rounded-lg text-left shadow-2xs transition hover:-translate-y-0.5 hover:shadow-sm ${
+            className={`${activeCardStyle.widthClass} relative overflow-hidden rounded-xl text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-md ${
               isTop
                 ? `${activePalette.topBg} text-white`
                 : 'border border-slate-300 bg-white text-slate-900 hover:border-[#6D28D9]'
             } ${node.isAdvisory ? 'border-2 border-dashed border-[#7C3AED]' : 'border'} ${
-              selectedPositionId === node.id ? 'ring-3 ring-[#6D28D9]/25 border-[#6D28D9]' : ''
+              selectedPositionId === node.id ? 'ring-3 ring-[#6D28D9]/30 border-[#6D28D9]' : ''
             }`}
           >
+            {!isTop && <span className={`absolute inset-x-0 top-0 h-1 ${activePalette.accentBar}`} />}
             <div
-              className={`tabular-nums flex items-center justify-between gap-1.5 text-[10px] font-semibold tracking-wide ${
+              className={`tabular-nums flex items-center justify-between gap-2 text-[10px] font-semibold tracking-wide ${
                 isTop ? 'text-white/80' : 'text-slate-500'
               }`}
             >
@@ -315,31 +416,35 @@ export default function OrgChartModule({
                 {node.isAdvisory ? 'Asesoría' : node.level}
               </span>
             </div>
-            <div className={`mt-1 text-[13px] font-semibold leading-snug ${isTop ? 'text-white' : 'text-slate-900'}`}>
+            <div
+              className={`mt-1.5 break-words whitespace-normal text-[13px] font-bold leading-snug ${
+                isTop ? 'text-white' : 'text-slate-900'
+              }`}
+            >
               {node.title}
             </div>
             {cardStyle === 'detallado' && (
-              <div className={`mt-1 text-[11px] ${isTop ? 'text-white/75' : 'text-slate-500'}`}>
+              <div className={`mt-1 break-words text-[11px] leading-snug ${isTop ? 'text-white/75' : 'text-slate-500'}`}>
                 {node.department} {node.bandaSG ? `· Banda ${node.bandaSG}` : ''}
               </div>
             )}
-            {viewMode !== 'title_only' && (
+            {subtitleText && (
               <div
-                className={`tabular-nums mt-2 flex items-center justify-between gap-1.5 text-xs font-semibold ${
+                className={`tabular-nums mt-2 flex items-center justify-between gap-2 text-xs font-semibold ${
                   occupants.length === 0
                     ? isTop
-                      ? 'text-red-200'
-                      : 'text-[#B91C1C]'
+                      ? 'text-[#DBEAFE]'
+                      : 'text-slate-500'
                     : isTop
-                    ? 'text-[#D1FAE5]'
-                    : 'text-[#1E3A8A]'
+                      ? 'text-[#D1FAE5]'
+                      : 'text-[#1E3A8A]'
                 }`}
               >
-                <span className="truncate">{subtitleText}</span>
+                <span className="break-words whitespace-normal leading-snug">{subtitleText}</span>
                 {!hasDC && (
                   <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                      isTop ? 'bg-white/20 text-white' : 'bg-[#FEE2E2] text-[#B91C1C]'
+                    className={`no-print shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      isTop ? 'bg-white/20 text-white' : 'bg-[#FEF3C7] text-[#B45309]'
                     }`}
                   >
                     Sin DC
@@ -354,7 +459,7 @@ export default function OrgChartModule({
               type="button"
               onClick={(e) => toggleCollapseNode(e, node.id)}
               title={isCollapsed ? 'Desplegar subordinados' : 'Contraer subordinados'}
-              className="no-print -mt-2.5 z-10 inline-flex h-5 items-center gap-0.5 rounded-full border border-[#DDD6FE] bg-[#F5F3FF] px-1.5 text-[10px] font-bold text-[#6D28D9] shadow-2xs transition hover:border-[#6D28D9] hover:bg-[#EDE9FE]"
+              className="no-print -mt-2.5 z-10 inline-flex h-5.5 items-center gap-0.5 rounded-full border border-[#DDD6FE] bg-[#F5F3FF] px-2 text-[10px] font-bold text-[#6D28D9] shadow-2xs transition hover:border-[#6D28D9] hover:bg-[#EDE9FE]"
             >
               {isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
               {isCollapsed && <span className="tabular-nums">{node.children.length}</span>}
@@ -384,17 +489,30 @@ export default function OrgChartModule({
   );
 
   return (
-    <div className="flex flex-col gap-5">
+    <div
+      className={`flex flex-col gap-6 ${
+        fullscreenMode ? 'fixed inset-0 z-50 overflow-y-auto bg-[#F8FAFC] p-4 sm:p-6' : ''
+      }`}
+    >
       <div className="no-print flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-[22px] font-bold tracking-tight text-[#1E3A8A]">
             Organigramas Oficiales por Gerencia (P-G-GH-013 v.3)
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-600">
-            Estructura jerárquica desplegable de Laboratorios La Santé C.A. (8 Gerencias). Línea continua = subordinación · Línea discontinua violeta = asesoría.
+            Estructura jerárquica desplegable de Laboratorios La Santé C.A. Arrastre el lienzo para desplazarse y use el interruptor de vacantes antes de imprimir o exportar PDF horizontal.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {fullscreenMode && (
+            <button
+              type="button"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
+              onClick={() => setFullscreenMode(false)}
+            >
+              <X size={15} /> Salir de pantalla completa
+            </button>
+          )}
           {permissions.canManageOrgChart && (
             <button
               type="button"
@@ -419,7 +537,7 @@ export default function OrgChartModule({
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3 text-[13px] font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE] disabled:opacity-50"
                 onClick={handleExportSvg}
               >
-                <FileCode2 size={15} /> {exportingFormat === 'svg' ? 'Generando SVG...' : 'Vector SVG'}
+                <FileCode2 size={15} /> {exportingFormat === 'svg' ? 'Generando...' : 'SVG'}
               </button>
               <button
                 type="button"
@@ -427,15 +545,15 @@ export default function OrgChartModule({
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-3 text-[13px] font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE] disabled:opacity-50"
                 onClick={handleExportPng}
               >
-                <ImageIcon size={15} /> {exportingFormat === 'png' ? 'Generando PNG...' : 'Esquema PNG'}
+                <ImageIcon size={15} /> {exportingFormat === 'png' ? 'Generando...' : 'PNG'}
               </button>
               <button
                 type="button"
                 disabled={exportingFormat !== null}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3 text-[13px] font-semibold text-[#047857] transition hover:bg-[#D1FAE5] disabled:opacity-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 text-[13px] font-semibold text-white transition hover:bg-[#047857] disabled:opacity-50"
                 onClick={handleExportVisualPdf}
               >
-                <FileDown size={15} /> {exportingFormat === 'pdf' ? 'Generando PDF...' : 'PDF Horizontal'}
+                <FileDown size={15} /> {exportingFormat === 'pdf' ? 'Generando...' : 'PDF Horizontal'}
               </button>
             </>
           ) : (
@@ -446,109 +564,182 @@ export default function OrgChartModule({
         </div>
       </div>
 
+      {/* Línea de tiempo visual del ciclo de aprobación del organigrama */}
+      {currentGerencia && (
+        <ApprovalTimeline entityType="org" {...getOrgLifecycle(currentGerencia)} compact={fullscreenMode} />
+      )}
+
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-        {/* Barra de controles */}
-        <div className="no-print flex flex-wrap items-center justify-between gap-2.5 border-b border-[#DBEAFE] bg-[#EFF6FF]/45 px-5 py-3.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-2">
-              <Network size={15} className="text-[#1E3A8A]" />
-              <select
-                className="w-80 rounded-lg border border-[#DBEAFE] bg-white px-3 py-2 text-[13px] font-semibold text-[#1E3A8A] focus:border-[#1D4ED8] focus:outline-none"
-                value={selectedGerenciaId}
-                onChange={(e) => {
-                  setSelectedGerenciaId(e.target.value);
-                  setSelectedPositionId(null);
-                  setCollapsedNodes({});
-                }}
-                aria-label="Seleccionar gerencia"
+        {/* Barra de controles principales ordenados (Selector + Vacantes + Zoom/Fit/Fullscreen) */}
+        <div className="no-print flex flex-col gap-3 border-b border-[#DBEAFE] bg-[#EFF6FF]/45 px-4 py-3.5 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-2">
+                <Network size={15} className="shrink-0 text-[#1E3A8A]" />
+                <select
+                  className="w-full max-w-[320px] rounded-lg border border-[#DBEAFE] bg-white px-3 py-2 text-[13px] font-semibold text-[#1E3A8A] focus:border-[#1D4ED8] focus:outline-none sm:w-80"
+                  value={selectedGerenciaId}
+                  onChange={(e) => {
+                    setSelectedGerenciaId(e.target.value);
+                    setSelectedPositionId(null);
+                    setCollapsedNodes({});
+                  }}
+                  aria-label="Seleccionar gerencia"
+                >
+                  {!isManager && <option value="all">Estructura Corporativa Completa (8 Gerencias)</option>}
+                  {availableGerencias.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.fullCode} — {g.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Interruptor claro: Ocultar cargos vacantes (Estructura pura) vs Incluir ocupación */}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hideVacancies}
+                onClick={() => setHideVacancies((v) => !v)}
+                className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-semibold transition ${
+                  hideVacancies
+                    ? 'border-[#059669] bg-[#ECFDF5] text-[#047857]'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                }`}
+                title="Oculta los cargos sin ocupantes para imprimir o descargar solo la estructura limpia"
               >
-                {!isManager && <option value="all">Estructura Corporativa Completa (8 Gerencias)</option>}
-                {availableGerencias.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.fullCode} — {g.name}
-                  </option>
-                ))}
-              </select>
+                {hideVacancies ? <EyeOff size={14} /> : <Eye size={14} />}
+                <span>{hideVacancies ? 'Estructura pura (Vacantes ocultas)' : 'Incluir ocupación'}</span>
+                {hideVacancies && hiddenVacantCount > 0 && (
+                  <span className="tabular-nums rounded-full bg-[#059669] px-1.5 py-0.5 text-[10px] text-white">
+                    -{hiddenVacantCount}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowStylePanel((s) => !s)}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition ${
+                  showStylePanel
+                    ? 'border-[#6D28D9] bg-[#6D28D9] text-white'
+                    : 'border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9] hover:bg-[#EDE9FE]'
+                }`}
+              >
+                <SlidersHorizontal size={13} /> Personalizar vista
+              </button>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <Eye size={14} className="text-[#6D28D9]" />
-              <select
-                className="w-68 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/60 px-2.5 py-2 text-[13px] font-medium text-[#6D28D9] focus:border-[#6D28D9] focus:bg-white focus:outline-none"
-                value={viewMode}
-                onChange={(e) => setViewMode(e.target.value as OrgViewMode)}
-                aria-label="Modo de visualización del organigrama"
-              >
-                {VIEW_MODES.map((m) => (
-                  <option key={m.id} value={m.id}>{m.label}</option>
-                ))}
-              </select>
-            </div>
+            {/* Controles interactivos de zoom, ajuste automático y pantalla completa */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex items-center overflow-hidden rounded-lg border border-[#DDD6FE] bg-white">
+                <button
+                  type="button"
+                  className="px-2.5 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-[#F5F3FF]"
+                  onClick={() => setZoomPct((z) => Math.max(50, z - 10))}
+                  title="Alejar vista"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className="tabular-nums border-x border-[#DDD6FE] px-2.5 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#EFF6FF]"
+                  onClick={() => setZoomPct(100)}
+                  title="Restablecer al 100%"
+                >
+                  {zoomPct}%
+                </button>
+                <button
+                  type="button"
+                  className="px-2.5 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-[#F5F3FF]"
+                  onClick={() => setZoomPct((z) => Math.min(130, z + 10))}
+                  title="Acercar vista"
+                >
+                  +
+                </button>
+              </div>
 
-            <div className="flex items-center gap-1.5">
-              <Palette size={14} className="text-[#6D28D9]" />
-              <select
-                className="w-48 rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#6D28D9] focus:outline-none"
-                value={palette}
-                onChange={(e) => setPalette(e.target.value as OrgPalette)}
-                aria-label="Paleta visual"
+              <button
+                type="button"
+                className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DBEAFE] bg-white px-2.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#EFF6FF]"
+                onClick={handleFitToScreen}
+                title="Ajustar organigrama automáticamente al ancho de pantalla"
               >
-                {PALETTES.map((p) => (
-                  <option key={p.id} value={p.id}>{p.label}</option>
-                ))}
-              </select>
-            </div>
+                <Maximize size={12} /> Ajustar
+              </button>
 
-            <select
-              className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#6D28D9] focus:outline-none"
-              value={cardStyle}
-              onChange={(e) => setCardStyle(e.target.value as OrgCardStyle)}
-              aria-label="Estilo de tarjeta"
-            >
-              {CARD_STYLES.map((s) => (
-                <option key={s.id} value={s.id}>{s.label}</option>
-              ))}
-            </select>
+              <button
+                type="button"
+                className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition ${
+                  fullscreenMode
+                    ? 'border-[#6D28D9] bg-[#6D28D9] text-white'
+                    : 'border-[#DDD6FE] bg-white text-[#6D28D9] hover:bg-[#F5F3FF]'
+                }`}
+                onClick={() => setFullscreenMode((v) => !v)}
+                title="Ver organigrama en pantalla completa"
+              >
+                <Expand size={12} /> {fullscreenMode ? 'Salir' : 'Pantalla completa'}
+              </button>
+
+              {Object.values(collapsedNodes).some(Boolean) && (
+                <button
+                  type="button"
+                  className="inline-flex h-8 items-center rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-xs font-semibold text-[#6D28D9] hover:bg-[#EDE9FE]"
+                  onClick={() => setCollapsedNodes({})}
+                >
+                  Expandir todo
+                </button>
+              )}
+            </div>
           </div>
 
-          {/* Controles cómodos de zoom y despliegue sin recortes */}
-          <div className="flex items-center gap-1.5">
-            <div className="inline-flex items-center overflow-hidden rounded-lg border border-[#DDD6FE] bg-white">
-              <button
-                type="button"
-                className="px-2.5 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-[#F5F3FF]"
-                onClick={() => setZoomPct((z) => Math.max(65, z - 10))}
-                title="Alejar vista"
+          {/* Subpanel colapsable de personalización (cero amontonamiento) */}
+          {showStylePanel && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-[#DDD6FE] bg-white px-3.5 py-3">
+              <div className="flex items-center gap-1.5">
+                <Eye size={14} className="text-[#6D28D9]" />
+                <select
+                  className="rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/60 px-2.5 py-1.5 text-xs font-medium text-[#6D28D9] focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                  value={viewMode}
+                  onChange={(e) => setViewMode(e.target.value as OrgViewMode)}
+                  aria-label="Modo de visualización del organigrama"
+                >
+                  {VIEW_MODES.map((m) => (
+                    <option key={m.id} value={m.id}>{m.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <Palette size={14} className="text-[#6D28D9]" />
+                <select
+                  className="rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#6D28D9] focus:outline-none"
+                  value={palette}
+                  onChange={(e) => setPalette(e.target.value as OrgPalette)}
+                  aria-label="Paleta visual"
+                >
+                  {PALETTES.map((p) => (
+                    <option key={p.id} value={p.id}>{p.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <select
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 focus:border-[#6D28D9] focus:outline-none"
+                value={cardStyle}
+                onChange={(e) => setCardStyle(e.target.value as OrgCardStyle)}
+                aria-label="Estilo de tarjeta"
               >
-                −
-              </button>
-              <button
-                type="button"
-                className="tabular-nums border-x border-[#DDD6FE] px-2.5 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#EFF6FF]"
-                onClick={() => setZoomPct(100)}
-                title="Restablecer zoom al 100%"
-              >
-                {zoomPct}%
-              </button>
-              <button
-                type="button"
-                className="px-2.5 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-[#F5F3FF]"
-                onClick={() => setZoomPct((z) => Math.min(125, z + 10))}
-                title="Acercar vista"
-              >
-                +
-              </button>
+                {CARD_STYLES.map((s) => (
+                  <option key={s.id} value={s.id}>{s.label}</option>
+                ))}
+              </select>
+
+              <span className="ml-auto inline-flex items-center gap-1 text-[11px] text-slate-500">
+                <Move size={12} /> Arrastre sobre el lienzo para desplazarse
+              </span>
             </div>
-            {Object.values(collapsedNodes).some(Boolean) && (
-              <button
-                type="button"
-                className="inline-flex h-8 items-center rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-xs font-semibold text-[#6D28D9] hover:bg-[#EDE9FE]"
-                onClick={() => setCollapsedNodes({})}
-              >
-                Expandir todo
-              </button>
-            )}
-          </div>
+          )}
         </div>
 
         {/* Membrete oficial P-G-GH-013 §4.1 */}
@@ -617,24 +808,50 @@ export default function OrgChartModule({
           </div>
         )}
 
-        {/* Lienzo jerárquico amplio y sin recortes */}
-        <div className={`min-h-[540px] overflow-x-auto px-6 py-8 ${activePalette.bg}`}>
+        {/* Lienzo jerárquico interactivo con Pan/Drag y Pinch-to-Zoom */}
+        <div
+          ref={viewportRef}
+          onPointerDown={handleCanvasPointerDown}
+          onPointerMove={handleCanvasPointerMove}
+          onPointerUp={handleCanvasPointerUp}
+          onPointerLeave={handleCanvasPointerUp}
+          onTouchStart={handleCanvasTouchStart}
+          onTouchMove={handleCanvasTouchMove}
+          onTouchEnd={handleCanvasTouchEnd}
+          className={`cursor-grab active:cursor-grabbing overflow-auto px-6 py-8 select-none ${
+            fullscreenMode ? 'min-h-[72vh]' : 'min-h-[540px]'
+          } ${activePalette.bg}`}
+        >
           {treeRoots.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-12 text-slate-500">
               <Network size={36} className="text-slate-400" />
-              <div className="font-semibold text-slate-800">Sin cargos registrados en esta gerencia</div>
-              {permissions.canManageOrgChart && (
+              <div className="font-semibold text-slate-800">
+                {hideVacancies
+                  ? 'No hay cargos ocupados visibles con el filtro de estructura pura'
+                  : 'Sin cargos registrados en esta gerencia'}
+              </div>
+              {hideVacancies ? (
                 <button
                   type="button"
-                  className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white hover:bg-[#1E3A8A]"
-                  onClick={() => setShowNewPosModal(true)}
+                  className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3.5 text-xs font-semibold text-[#6D28D9]"
+                  onClick={() => setHideVacancies(false)}
                 >
-                  <Plus size={14} /> Registrar primer cargo
+                  Mostrar estructura completa
                 </button>
+              ) : (
+                permissions.canManageOrgChart && (
+                  <button
+                    type="button"
+                    className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white hover:bg-[#1E3A8A]"
+                    onClick={() => setShowNewPosModal(true)}
+                  >
+                    <Plus size={14} /> Registrar primer cargo
+                  </button>
+                )
               )}
             </div>
           ) : (
-            <div className="org-tree" style={{ zoom: zoomPct / 100 }}>
+            <div ref={treeInnerRef} className="org-tree" style={{ zoom: zoomPct / 100 }}>
               <ul>{treeRoots.map((root) => renderNode(root))}</ul>
             </div>
           )}

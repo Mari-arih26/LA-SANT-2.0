@@ -15,12 +15,12 @@ export type ModuleRoute =
   | 'captacion'
   | 'organigrama'
   | 'descripciones'
+  | 'objetivos-smart'
   | 'mi-dc'
   | 'sincronizacion-ia'
   | 'accesos-temporales'
   | 'repositorios'
-  | 'auditoria'
-  | 'configuracion';
+  | 'auditoria';
 
 export type PositionLevel =
   | 'Comité ejecutivo'
@@ -70,6 +70,8 @@ export interface RolePermissions {
   canSignOwnDC: boolean;
   canViewAuditReports: boolean;
   canDownloadAuditReports: boolean;
+  canManageSmartObjectives: boolean;
+  canEvaluateSmartObjectives: boolean;
 }
 
 export interface UserProfile {
@@ -333,11 +335,58 @@ export interface AuditLogEntry {
   details: string;
 }
 
+export type SmartCriterionLetter = 'S' | 'M' | 'A' | 'R' | 'T';
+export type SmartCriterionStatus = 'pass' | 'partial' | 'fail';
+
+export interface SmartCriterionCheck {
+  letter: SmartCriterionLetter;
+  label: string;
+  status: SmartCriterionStatus;
+  score: number; // 0..20
+  note: string;
+}
+
+export interface SmartAiEvaluation {
+  evaluatedAt: string;
+  evaluatedBy: string;
+  overallScore: number; // 0..100
+  qualityTier: 'Excelente' | 'Sólido' | 'Requiere ajustes';
+  criteria: SmartCriterionCheck[];
+  feedbackSummary: string;
+  recommendations: string[];
+}
+
+export interface SmartObjective {
+  id: string;
+  gerenciaId: string;
+  gerenciaName: string;
+  positionId: string;
+  positionCode: string;
+  positionTitle: string;
+  cycle: string; // e.g. 'Ciclo Desempeño 2026-2027'
+  title: string;
+  statement: string;
+  specific: string;
+  measurable: string;
+  achievable: string;
+  relevant: string;
+  timeBound: string;
+  targetDate: string;
+  weightPct?: number;
+  createdBy: string;
+  createdByEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  aiGenerated?: boolean;
+  evaluation?: SmartAiEvaluation | null;
+}
+
 export interface AppState {
   gerencias: Gerencia[];
   positions: Position[];
   employees: Employee[];
   jobDescriptions: JobDescription[];
+  smartObjectives: SmartObjective[];
   temporaryAccess: TemporaryAccessGrant[];
   orgChartHistory: OrgChartHistoryItem[];
   dcHistory: DCHistoryItem[];

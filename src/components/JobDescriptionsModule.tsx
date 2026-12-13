@@ -22,10 +22,15 @@ import {
   HelpCircle,
   Maximize2,
   Minimize2,
+  ZoomIn,
+  ZoomOut,
+  Expand,
+  X,
 } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import StatusBadge from './StatusBadge';
 import SignatureModal from './SignatureModal';
+import ApprovalTimeline, { getDCLifecycle } from './ApprovalTimeline';
 import {
   ROLES,
   DC_STATUSES,
@@ -121,6 +126,8 @@ export default function JobDescriptionsModule({
   const [signAction, setSignAction] = useState<'manager' | 'employee' | null>(null);
   const [exportingDoc, setExportingDoc] = useState<'docx' | 'pdf' | null>(null);
   const [widePreview, setWidePreview] = useState(false);
+  const [docZoom, setDocZoom] = useState(100);
+  const [fullscreenReading, setFullscreenReading] = useState(false);
 
   useEffect(() => {
     if (initialSelectedDcId) {
@@ -268,20 +275,37 @@ export default function JobDescriptionsModule({
       .filter(Boolean).length;
     const suggestedVerbs = SGI_VERBS_BY_LEVEL[draft.level] ?? [];
 
-    const sectionBarCls =
-      'flex items-center justify-between rounded-md border-l-3 border-[#1D4ED8] bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-[#1E3A8A]';
+    const sectionBoxCls = 'overflow-hidden rounded-lg border border-slate-300 bg-white';
+    const sectionHeaderCls =
+      'relative flex items-center justify-center bg-[#1E3A8A] px-4 py-2 text-center text-xs font-bold uppercase tracking-wider text-white';
 
     return (
-      <div className="flex flex-col gap-5">
+      <div
+        className={`flex flex-col gap-6 ${
+          fullscreenReading
+            ? 'fixed inset-0 z-50 overflow-y-auto bg-[#F8FAFC] p-4 sm:p-6'
+            : ''
+        }`}
+      >
         <div className="no-print flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <button
-              type="button"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-              onClick={() => setSelectedDcId(null)}
-            >
-              <ArrowLeft size={14} /> Volver al listado
-            </button>
+            {fullscreenReading ? (
+              <button
+                type="button"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
+                onClick={() => setFullscreenReading(false)}
+              >
+                <X size={14} /> Salir de pantalla completa
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                onClick={() => setSelectedDcId(null)}
+              >
+                <ArrowLeft size={14} /> Volver al listado
+              </button>
+            )}
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="tabular-nums rounded-full border border-[#DBEAFE] bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#1E3A8A]">
@@ -297,19 +321,65 @@ export default function JobDescriptionsModule({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Controles de zoom + ajustar + pantalla completa */}
+            <div className="inline-flex items-center overflow-hidden rounded-lg border border-[#DDD6FE] bg-white">
+              <button
+                type="button"
+                className="inline-flex h-8 w-8 items-center justify-center text-[#6D28D9] hover:bg-[#F5F3FF]"
+                onClick={() => setDocZoom((z) => Math.max(75, z - 10))}
+                title="Alejar documento"
+                aria-label="Alejar documento"
+              >
+                <ZoomOut size={13} />
+              </button>
+              <button
+                type="button"
+                className="tabular-nums h-8 border-x border-[#DDD6FE] px-2.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#EFF6FF]"
+                onClick={() => setDocZoom(100)}
+                title="Ajustar al 100%"
+              >
+                {docZoom}%
+              </button>
+              <button
+                type="button"
+                className="inline-flex h-8 w-8 items-center justify-center text-[#6D28D9] hover:bg-[#F5F3FF]"
+                onClick={() => setDocZoom((z) => Math.min(125, z + 10))}
+                title="Acercar documento"
+                aria-label="Acercar documento"
+              >
+                <ZoomIn size={13} />
+              </button>
+            </div>
+
             <button
               type="button"
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
-                widePreview
-                  ? 'bg-[#1E3A8A] text-white hover:bg-[#1D4ED8]'
-                  : 'border border-[#DBEAFE] bg-white text-[#1E3A8A] hover:bg-[#EFF6FF]'
+                fullscreenReading
+                  ? 'bg-[#6D28D9] text-white'
+                  : 'border border-[#DDD6FE] bg-white text-[#6D28D9] hover:bg-[#F5F3FF]'
               }`}
-              onClick={() => setWidePreview((v) => !v)}
-              title="Ampliar vista previa del documento sin recortes"
+              onClick={() => setFullscreenReading((v) => !v)}
+              title="Modo lectura a pantalla completa"
             >
-              {widePreview ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-              {widePreview ? 'Mostrar panel lateral' : 'Vista amplia'}
+              <Expand size={13} />
+              {fullscreenReading ? 'Salir' : 'Pantalla completa'}
             </button>
+
+            {!fullscreenReading && (
+              <button
+                type="button"
+                className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
+                  widePreview
+                    ? 'bg-[#1E3A8A] text-white hover:bg-[#1D4ED8]'
+                    : 'border border-[#DBEAFE] bg-white text-[#1E3A8A] hover:bg-[#EFF6FF]'
+                }`}
+                onClick={() => setWidePreview((v) => !v)}
+                title="Ampliar vista previa del documento sin recortes"
+              >
+                {widePreview ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+                {widePreview ? 'Mostrar panel lateral' : 'Vista amplia'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -320,7 +390,7 @@ export default function JobDescriptionsModule({
               }`}
               onClick={() => setShowAutoayuda((v) => !v)}
             >
-              <BookOpen size={13} /> {showAutoayuda ? 'Ocultar Autoayuda SGI' : 'Ver Autoayuda SGI'}
+              <BookOpen size={13} /> {showAutoayuda ? 'Ocultar Autoayuda' : 'Autoayuda SGI'}
             </button>
 
             {canEditCurrentDC && (
@@ -332,7 +402,7 @@ export default function JobDescriptionsModule({
                   }`}
                   onClick={() => setViewMode('edit')}
                 >
-                  <Edit3 size={13} /> Editor Word
+                  <Edit3 size={13} /> Editor
                 </button>
                 <button
                   type="button"
@@ -384,6 +454,9 @@ export default function JobDescriptionsModule({
           </div>
         </div>
 
+        {/* Línea de tiempo visual del ciclo de aprobación de la DC */}
+        <ApprovalTimeline entityType="dc" {...getDCLifecycle(draft)} compact={fullscreenReading} />
+
         {isManager &&
           (activeManagerGrant ? (
             <div className="no-print flex items-start gap-2.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-4 py-3 text-[13px] text-[#6D28D9]">
@@ -402,370 +475,413 @@ export default function JobDescriptionsModule({
             </div>
           ))}
 
-        {/* VISTA DIVIDIDA / VISTA AMPLIA: HOJA CARTA OFICIAL + PANEL DE CONTROL */}
+        {/* VISTA DIVIDIDA / VISTA AMPLIA: HOJA CARTA OFICIAL + PANEL DE CONTROL COMPACTO */}
         <div
           className={`grid grid-cols-1 items-start gap-6 ${
-            widePreview ? 'mx-auto w-full max-w-5xl' : 'xl:grid-cols-[minmax(0,1fr)_340px]'
+            widePreview || fullscreenReading ? 'mx-auto w-full max-w-5xl' : 'xl:grid-cols-[minmax(0,1fr)_310px]'
           }`}
         >
-          <article className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
-            {/* Membrete oficial E-G-GH-015#1 v.1 */}
-            <div className="grid grid-cols-1 border-b-2 border-[#1E3A8A] md:grid-cols-[200px_1fr_210px]">
-              <div className="flex items-center justify-center border-b border-slate-200 p-4 md:border-r md:border-b-0">
-                <LaSanteLogo height={30} showSubtitle={false} />
-              </div>
-              <div className="flex flex-col items-center justify-center border-b border-slate-200 p-4 text-center md:border-r md:border-b-0">
-                <div className="text-[15px] font-bold tracking-wide text-[#1E3A8A]">DESCRIPCIÓN DE CARGOS</div>
-                <div className="mt-0.5 text-[13px] font-semibold text-slate-900">{draft.title}</div>
-                <div className="mt-0.5 text-[11px] text-slate-500">
-                  Procedimiento {draft.procedureCode ?? 'P-G-GH-015 v.4'} · Laboratorios La Santé C.A.
+          <div className="overflow-x-auto pb-2">
+            <article
+              className="overflow-hidden rounded-xl border border-slate-300 bg-white font-sans text-[13.5px] leading-relaxed text-slate-900 shadow-sm"
+              style={{ zoom: docZoom / 100 }}
+            >
+              {/* Membrete oficial E-G-GH-015#1 v.1 */}
+              <div className="grid grid-cols-1 border-b-2 border-[#1E3A8A] md:grid-cols-[190px_1fr_215px]">
+                <div className="flex items-center justify-center border-b border-slate-200 p-4 md:border-r md:border-b-0">
+                  <LaSanteLogo height={30} showSubtitle={false} />
+                </div>
+                <div className="flex flex-col items-center justify-center border-b border-slate-200 p-4 text-center md:border-r md:border-b-0">
+                  <div className="text-[15px] font-bold tracking-wide text-[#1E3A8A]">DESCRIPCIÓN DE CARGOS</div>
+                  <div className="mt-0.5 text-[13.5px] font-semibold text-slate-900">{draft.title}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">
+                    Procedimiento {draft.procedureCode ?? 'P-G-GH-015 v.4'} · Laboratorios La Santé C.A.
+                  </div>
+                </div>
+                <div className="tabular-nums flex flex-col justify-center gap-0.5 bg-[#EFF6FF]/45 p-3.5 text-xs">
+                  <div><strong>Formato:</strong> {draft.formatCode ?? 'E – G – GH – 015#1 v.1'}</div>
+                  <div><strong>Código DC:</strong> <span className="font-semibold text-[#1E3A8A]">{draft.sgiCode}</span></div>
+                  <div><strong>Versión:</strong> {draft.version} · <strong>Creación:</strong> {draft.createdAt}</div>
+                  <div><strong>Validación:</strong> {draft.validatedAt ?? 'Pendiente'}</div>
                 </div>
               </div>
-              <div className="tabular-nums flex flex-col justify-center gap-0.5 bg-[#EFF6FF]/45 p-3.5 text-xs">
-                <div><strong>Formato:</strong> {draft.formatCode ?? 'E – G – GH – 015#1 v.1'}</div>
-                <div><strong>Código DC:</strong> <span className="font-semibold text-[#1E3A8A]">{draft.sgiCode}</span></div>
-                <div><strong>Versión:</strong> {draft.version} · <strong>Creación:</strong> {draft.createdAt}</div>
-                <div><strong>Validación:</strong> {draft.validatedAt ?? 'Pendiente'}</div>
-              </div>
-            </div>
 
-            <div className="grid grid-cols-1 border-b border-slate-300 bg-slate-100 text-[11px] text-slate-700 md:grid-cols-3">
-              <div className="border-b border-slate-300 px-3 py-1.5 md:border-r md:border-b-0">
-                <strong>Realizado por:</strong> Gerente de Compensación, Beneficios y Nómina
+              <div className="grid grid-cols-1 border-b border-slate-300 bg-slate-100 text-center text-[11px] text-slate-700 md:grid-cols-3">
+                <div className="border-b border-slate-300 px-3 py-1.5 md:border-r md:border-b-0">
+                  <strong>Realizado por:</strong> Gerente de Compensación, Beneficios y Nómina
+                </div>
+                <div className="border-b border-slate-300 px-3 py-1.5 md:border-r md:border-b-0">
+                  <strong>Revisado por:</strong> Aseguramiento de la Calidad
+                </div>
+                <div className="px-3 py-1.5">
+                  <strong>Aprobado por:</strong> COMITÉ DE APROBACIÓN
+                </div>
               </div>
-              <div className="border-b border-slate-300 px-3 py-1.5 md:border-r md:border-b-0">
-                <strong>Revisado por:</strong> Aseguramiento de la Calidad
-              </div>
-              <div className="px-3 py-1.5">
-                <strong>Aprobado por:</strong> COMITÉ DE APROBACIÓN
-              </div>
-            </div>
 
-            <div className="flex flex-col gap-5 p-6">
-              {showAutoayuda && suggestedVerbs.length > 0 && (
-                <div className="no-print flex flex-col gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] p-3 text-xs text-[#6D28D9]">
-                  <div className="font-bold">Anexo N° 2 (P-G-GH-015) — Verbos sugeridos para nivel "{draft.level}":</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {suggestedVerbs.map((v) => (
-                      <span key={v} className="rounded-full border border-[#DDD6FE] bg-white px-2.5 py-0.5 font-semibold text-[#6D28D9]">
-                        {v}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* 1. IDENTIFICACIÓN */}
-              <section>
-                <div className={sectionBarCls}>1. Identificación del Cargo</div>
-                <div className="mt-2.5 grid grid-cols-1 gap-3 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF]/30 p-3.5 md:grid-cols-2">
-                  <div>
-                    <div className="text-[11.5px] font-semibold text-slate-500">Unidad (Gerencia)</div>
-                    <div className="mt-0.5 font-semibold text-slate-900">{draft.gerenciaName}</div>
-                  </div>
-                  <div>
-                    <div className="text-[11.5px] font-semibold text-slate-500">Código (P-G-GH-015)</div>
-                    {isEditing && isAdmin ? (
-                      <input className="tabular-nums mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-[#1D4ED8] focus:outline-none" value={draft.sgiCode} onChange={(e) => setDraft({ ...draft, sgiCode: e.target.value.toUpperCase() })} />
-                    ) : (
-                      <div className="tabular-nums mt-0.5 font-bold text-[#1E3A8A]">{draft.sgiCode}</div>
-                    )}
-                  </div>
-                  <div>
-                    <div className="text-[11.5px] font-semibold text-slate-500">Cargo</div>
-                    {isEditing && isAdmin ? (
-                      <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
-                    ) : (
-                      <div className="mt-0.5 font-bold text-slate-900">{draft.title}</div>
-                    )}
-                  </div>
-                  <div>
-                    <div className="text-[11.5px] font-semibold text-slate-500">Suplente</div>
-                    {isEditing ? (
-                      <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm" value={draft.suplente ?? ''} onChange={(e) => setDraft({ ...draft, suplente: e.target.value })} placeholder="Cargo suplente o No Aplica" />
-                    ) : (
-                      <div className="mt-0.5 font-medium text-slate-800">{draft.suplente ?? 'No Aplica'}</div>
-                    )}
-                  </div>
-                  <div>
-                    <div className="text-[11.5px] font-semibold text-slate-500">Localización</div>
-                    {isEditing ? (
-                      <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm" value={draft.sede} onChange={(e) => setDraft({ ...draft, sede: e.target.value })} />
-                    ) : (
-                      <div className="mt-0.5 font-medium text-slate-800">{draft.sede}</div>
-                    )}
-                  </div>
-                  <div>
-                    <div className="text-[11.5px] font-semibold text-slate-500">Reporta a</div>
-                    {isEditing ? (
-                      <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm" value={draft.reportsTo} onChange={(e) => setDraft({ ...draft, reportsTo: e.target.value })} />
-                    ) : (
-                      <div className="mt-0.5 font-medium text-slate-800">{draft.reportsTo}</div>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              {/* 2. PROPÓSITO GENERAL */}
-              <section>
-                <div className={sectionBarCls}>
-                  <span>2. Propósito General</span>
-                  <span className="text-[11px] font-medium normal-case">Acción (≤3 verbos) + Función = Resultado</span>
-                </div>
-                <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.proposito} />
-                <div className="mt-2.5">
-                  {isEditing ? (
-                    <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-sm leading-relaxed focus:border-[#1D4ED8] focus:outline-none" rows={3} value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value })} />
-                  ) : (
-                    <p className="text-[13.5px] leading-relaxed text-slate-900">{draft.purpose}</p>
-                  )}
-                </div>
-              </section>
-
-              {/* 3. FINALIDADES (2 COLUMNAS) */}
-              <section>
-                <div className={sectionBarCls}>
-                  <span>
-                    3. Finalidades{' '}
-                    <span className={`tabular-nums font-medium normal-case ${finalidadesCount > 7 ? 'text-red-700' : 'text-[#1D4ED8]'}`}>
-                      ({finalidadesCount}/7 según P-G-GH-015)
-                    </span>
-                  </span>
-                  {isEditing && (
-                    <button
-                      type="button"
-                      className="no-print inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11.5px] font-semibold normal-case text-[#1D4ED8] hover:bg-blue-100"
-                      onClick={() => setDraft({ ...draft, finalidades: [...draft.finalidades, { accionFuncion: '', resultado: '' }] })}
-                    >
-                      <Plus size={12} /> Añadir finalidad
-                    </button>
-                  )}
-                </div>
-                <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.finalidades} />
-                <div className="mt-2.5 overflow-x-auto rounded-lg border border-slate-300">
-                  <table className="w-full border-collapse text-[13px]">
-                    <thead>
-                      <tr className="border-b border-slate-300 bg-slate-50 text-left text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                        <th className="w-[54%] px-3 py-2.5">ACCIÓN Y FUNCIÓN (¿Qué Hace?)</th>
-                        <th className="w-[42%] px-3 py-2.5">RESULTADO (¿Para Qué Lo Hace?)</th>
-                        {isEditing && <th className="w-11 px-2 py-2.5" />}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {draft.finalidades.map((f, idx) => (
-                        <tr key={idx}>
-                          <td className="p-2.5 align-top">
-                            {isEditing ? (
-                              <textarea
-                                className="w-full rounded-md border border-slate-300 p-2 text-xs leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
-                                rows={3}
-                                value={f.accionFuncion}
-                                onChange={(e) => {
-                                  const next = [...draft.finalidades];
-                                  next[idx] = { ...next[idx], accionFuncion: e.target.value };
-                                  setDraft({ ...draft, finalidades: next });
-                                }}
-                              />
-                            ) : (
-                              <div>{f.accionFuncion}</div>
-                            )}
-                          </td>
-                          <td className="p-2.5 align-top text-slate-700">
-                            {isEditing ? (
-                              <textarea
-                                className="w-full rounded-md border border-slate-300 p-2 text-xs leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
-                                rows={3}
-                                value={f.resultado}
-                                onChange={(e) => {
-                                  const next = [...draft.finalidades];
-                                  next[idx] = { ...next[idx], resultado: e.target.value };
-                                  setDraft({ ...draft, finalidades: next });
-                                }}
-                              />
-                            ) : (
-                              <div>{f.resultado}</div>
-                            )}
-                          </td>
-                          {isEditing && (
-                            <td className="p-2 align-top">
-                              <button
-                                type="button"
-                                className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-red-700 hover:bg-red-50"
-                                onClick={() => setDraft({ ...draft, finalidades: draft.finalidades.filter((_, i) => i !== idx) })}
-                                aria-label="Eliminar finalidad"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </td>
-                          )}
-                        </tr>
+              <div className="flex flex-col gap-5 p-6">
+                {showAutoayuda && suggestedVerbs.length > 0 && (
+                  <div className="no-print flex flex-col gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] p-3 text-xs text-[#6D28D9]">
+                    <div className="font-bold">Anexo N° 2 (P-G-GH-015) — Verbos sugeridos para nivel "{draft.level}":</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {suggestedVerbs.map((v) => (
+                        <span key={v} className="rounded-full border border-[#DDD6FE] bg-white px-2.5 py-0.5 font-semibold text-[#6D28D9]">
+                          {v}
+                        </span>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
+                    </div>
+                  </div>
+                )}
 
-              {/* 4. NATURALEZA Y ALCANCE */}
-              <section>
-                <div className={sectionBarCls}>4. Naturaleza y Alcance</div>
-                <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.naturaleza} />
-                <div className="mt-2.5 flex flex-col gap-3">
-                  {(
-                    [
-                      ['entorno', '4.1 ENTORNO'],
-                      ['actividades', '4.2 ACTIVIDADES'],
-                      ['autoridadAutonomia', '4.3 AUTORIDAD Y AUTONOMÍA'],
-                      ['dimension', '4.4 DIMENSIÓN'],
-                      ['organizacion', '4.5 ORGANIZACIÓN'],
-                      ['otrosRoles', '4.6 OTROS ROLES'],
-                    ] as Array<[keyof NaturalezaAlcance, string]>
-                  ).map(([fieldKey, label]) => (
-                    <div key={fieldKey} className="flex flex-col gap-1">
-                      <label className="text-xs font-bold text-[#1E3A8A]">{label}</label>
-                      {isEditing ? (
-                        <textarea
-                          className="w-full rounded-lg border border-slate-300 p-2.5 text-[13px] leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
-                          rows={fieldKey === 'actividades' ? 4 : 2}
-                          value={draft.naturalezaAlcance[fieldKey]}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              naturalezaAlcance: { ...draft.naturalezaAlcance, [fieldKey]: e.target.value },
-                            })
-                          }
-                        />
+                {/* CUADRO 1: IDENTIFICACIÓN DEL CARGO */}
+                <section className={sectionBoxCls}>
+                  <div className={sectionHeaderCls}>1. Identificación del Cargo</div>
+                  <div className="grid grid-cols-1 gap-3.5 bg-[#EFF6FF]/20 p-4 md:grid-cols-2">
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500">Unidad (Gerencia)</div>
+                      <div className="mt-0.5 text-[13.5px] font-semibold text-slate-900">{draft.gerenciaName}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500">Código (P-G-GH-015)</div>
+                      {isEditing && isAdmin ? (
+                        <input className="tabular-nums mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[13.5px] focus:border-[#1D4ED8] focus:outline-none" value={draft.sgiCode} onChange={(e) => setDraft({ ...draft, sgiCode: e.target.value.toUpperCase() })} />
                       ) : (
-                        <p className="text-[13.5px] leading-relaxed text-slate-900">
-                          {draft.naturalezaAlcance[fieldKey] || 'No Aplica.'}
-                        </p>
+                        <div className="tabular-nums mt-0.5 text-[13.5px] font-bold text-[#1E3A8A]">{draft.sgiCode}</div>
                       )}
                     </div>
-                  ))}
-                </div>
-              </section>
-
-              {/* 5. RELACIONES */}
-              <section>
-                <div className={sectionBarCls}>5. Relaciones</div>
-                <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.relaciones} />
-                <div className="mt-2.5 grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                  <div className="flex flex-col gap-1">
-                    <label className="text-xs font-bold text-[#1E3A8A]">5.1 INTERNAS</label>
-                    {isEditing ? (
-                      <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-[13px]" rows={3} value={draft.relaciones.internas} onChange={(e) => setDraft({ ...draft, relaciones: { ...draft.relaciones, internas: e.target.value } })} />
-                    ) : (
-                      <p className="text-[13.5px] text-slate-700">{draft.relaciones.internas || '—'}</p>
-                    )}
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label className="text-xs font-bold text-[#1E3A8A]">5.2 EXTERNAS</label>
-                    {isEditing ? (
-                      <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-[13px]" rows={3} value={draft.relaciones.externas} onChange={(e) => setDraft({ ...draft, relaciones: { ...draft.relaciones, externas: e.target.value } })} />
-                    ) : (
-                      <p className="text-[13.5px] text-slate-700">{draft.relaciones.externas || 'No Aplica.'}</p>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              {/* 6. PERFIL DEL CARGO */}
-              <section>
-                <div className={sectionBarCls}>
-                  <span>6. Perfil del Cargo</span>
-                  <span className={`tabular-nums text-[11px] font-medium normal-case ${habilidadesCount > 7 ? 'text-red-700' : 'text-[#1D4ED8]'}`}>
-                    Habilidades: {habilidadesCount}/7 máx.
-                  </span>
-                </div>
-                <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.perfil} />
-                <div className="mt-2.5 grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                  {(
-                    [
-                      ['nivelEducativo', '6.1 NIVEL EDUCATIVO'],
-                      ['experiencia', '6.2 EXPERIENCIA (EN AÑOS)'],
-                      ['conocimientos', '6.3 CONOCIMIENTOS'],
-                      ['habilidades', '6.4 HABILIDADES (Máx. 7)'],
-                    ] as Array<[keyof PerfilCargo, string]>
-                  ).map(([k, lbl]) => (
-                    <div key={k} className="flex flex-col gap-1">
-                      <label className="text-xs font-bold text-[#1E3A8A]">{lbl}</label>
-                      {isEditing ? (
-                        <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-[13px]" rows={3} value={draft.perfil[k]} onChange={(e) => setDraft({ ...draft, perfil: { ...draft.perfil, [k]: e.target.value } })} />
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500">Cargo</div>
+                      {isEditing && isAdmin ? (
+                        <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[13.5px]" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
                       ) : (
-                        <p className="text-[13.5px] text-slate-800">{draft.perfil[k] || '—'}</p>
+                        <div className="mt-0.5 text-[13.5px] font-bold text-slate-900">{draft.title}</div>
                       )}
                     </div>
-                  ))}
-                </div>
-              </section>
-
-              {/* 7. TRES RECUADROS DE APROBACIÓN */}
-              <section>
-                <div className={sectionBarCls}>7. Aprobación y Firmas Digitales Oficiales (E-G-GH-015#1)</div>
-                <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
-                  <div className="rounded-lg border border-slate-300 bg-slate-50 p-3">
-                    <div className="border-b border-slate-200 pb-1.5 text-xs font-bold text-[#1E3A8A]">Elaborado por:</div>
-                    <div className="mt-2 text-xs font-semibold text-slate-900">{draft.elaboratedBy}</div>
-                    <div className="tabular-nums mt-1 text-[11.5px] text-slate-500">Fecha: {draft.createdAt}</div>
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500">Suplente</div>
+                      {isEditing ? (
+                        <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[13.5px]" value={draft.suplente ?? ''} onChange={(e) => setDraft({ ...draft, suplente: e.target.value })} placeholder="Cargo suplente o No Aplica" />
+                      ) : (
+                        <div className="mt-0.5 text-[13.5px] font-medium text-slate-800">{draft.suplente ?? 'No Aplica'}</div>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500">Localización</div>
+                      {isEditing ? (
+                        <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[13.5px]" value={draft.sede} onChange={(e) => setDraft({ ...draft, sede: e.target.value })} />
+                      ) : (
+                        <div className="mt-0.5 text-[13.5px] font-medium text-slate-800">{draft.sede}</div>
+                      )}
+                    </div>
+                    <div>
+                      <div className="text-xs font-semibold text-slate-500">Reporta a</div>
+                      {isEditing ? (
+                        <input className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[13.5px]" value={draft.reportsTo} onChange={(e) => setDraft({ ...draft, reportsTo: e.target.value })} />
+                      ) : (
+                        <div className="mt-0.5 text-[13.5px] font-medium text-slate-800">{draft.reportsTo}</div>
+                      )}
+                    </div>
                   </div>
+                </section>
 
-                  <div className={`rounded-lg border p-3 ${draft.managerValidation.validated ? 'border-[#D1FAE5] bg-[#ECFDF5]' : 'border-amber-200 bg-[#FEF3C7]/60'}`}>
-                    <div className="border-b border-slate-200 pb-1.5 text-xs font-bold text-[#1E3A8A]">Revisado y Aprobado por:</div>
-                    {draft.managerValidation.validated ? (
-                      <>
-                        {draft.managerValidation.signatureDataUrl && (
-                          <img src={draft.managerValidation.signatureDataUrl} alt="Firma Gerente" className="mt-1.5 max-h-11 rounded border border-[#D1FAE5] bg-white" />
-                        )}
-                        <div className="mt-1 text-xs font-semibold text-[#047857]">{draft.managerValidation.validatedBy}</div>
-                        <div className="tabular-nums text-[11px] text-slate-600">
-                          {draft.managerValidation.validatedAt ? new Date(draft.managerValidation.validatedAt).toLocaleString('es-VE') : ''}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="mt-2 text-xs text-[#B45309]">Pendiente firma del Gerente de Área.</div>
+                {/* CUADRO 2: PROPÓSITO GENERAL */}
+                <section className={sectionBoxCls}>
+                  <div className={sectionHeaderCls}>
+                    <span>2. Propósito General</span>
+                  </div>
+                  <div className="p-4">
+                    <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.proposito} />
+                    <div className={showAutoayuda ? 'mt-2.5' : ''}>
+                      {isEditing ? (
+                        <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-[13.5px] leading-relaxed focus:border-[#1D4ED8] focus:outline-none" rows={3} value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value })} />
+                      ) : (
+                        <p className="text-[13.5px] leading-relaxed text-slate-900">{draft.purpose}</p>
+                      )}
+                    </div>
+                  </div>
+                </section>
+
+                {/* CUADRO 3: FINALIDADES (2 COLUMNAS) */}
+                <section className={sectionBoxCls}>
+                  <div className={sectionHeaderCls}>
+                    <span>
+                      3. Finalidades{' '}
+                      <span className={`tabular-nums font-medium normal-case ${finalidadesCount > 7 ? 'text-red-200' : 'text-[#DBEAFE]'}`}>
+                        ({finalidadesCount}/7)
+                      </span>
+                    </span>
+                    {isEditing && (
+                      <button
+                        type="button"
+                        className="no-print absolute right-2.5 inline-flex items-center gap-1 rounded bg-white/15 px-2 py-0.5 text-[11px] font-semibold normal-case text-white hover:bg-white/25"
+                        onClick={() => setDraft({ ...draft, finalidades: [...draft.finalidades, { accionFuncion: '', resultado: '' }] })}
+                      >
+                        <Plus size={12} /> Añadir
+                      </button>
                     )}
                   </div>
-
-                  <div className={`rounded-lg border p-3 ${draft.collaboratorSignatures.length > 0 ? 'border-[#D1FAE5] bg-[#ECFDF5]' : 'border-slate-300 bg-slate-50'}`}>
-                    <div className="border-b border-slate-200 pb-1.5 text-xs font-bold text-[#1E3A8A]">
-                      Ocupante ({draft.collaboratorSignatures.length}/{positionEmployees.length}):
-                    </div>
-                    {draft.collaboratorSignatures.length === 0 ? (
-                      <div className="mt-2 text-xs text-slate-500">Pendiente firma del colaborador.</div>
-                    ) : (
-                      <div className="mt-1.5 flex flex-col gap-1.5">
-                        {draft.collaboratorSignatures.map((sig, i) => (
-                          <div key={i} className="border-b border-dashed border-[#D1FAE5] pb-1 last:border-b-0">
-                            <div className="text-xs font-semibold text-[#047857]">{sig.employeeName}</div>
-                            <div className="tabular-nums text-[10.5px] text-slate-600">
-                              {new Date(sig.signedAt).toLocaleDateString('es-VE')} · {sig.hash}
-                            </div>
-                          </div>
-                        ))}
+                  <div className="p-0">
+                    {showAutoayuda && (
+                      <div className="px-4 pt-3">
+                        <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.finalidades} />
                       </div>
                     )}
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-[13.5px] leading-relaxed">
+                        <thead>
+                          <tr className="border-b border-slate-300 bg-[#EFF6FF]/65 text-center text-[11.5px] font-bold uppercase tracking-wider text-[#1E3A8A]">
+                            <th className="w-[54%] border-r border-slate-200 px-3 py-2.5">ACCIÓN Y FUNCIÓN (¿Qué Hace?)</th>
+                            <th className="w-[42%] px-3 py-2.5">RESULTADO (¿Para Qué Lo Hace?)</th>
+                            {isEditing && <th className="w-11 px-2 py-2.5" />}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200">
+                          {draft.finalidades.map((f, idx) => (
+                            <tr key={idx}>
+                              <td className="border-r border-slate-200 p-3 align-top">
+                                {isEditing ? (
+                                  <textarea
+                                    className="w-full rounded-md border border-slate-300 p-2 text-[13.5px] leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
+                                    rows={3}
+                                    value={f.accionFuncion}
+                                    onChange={(e) => {
+                                      const next = [...draft.finalidades];
+                                      next[idx] = { ...next[idx], accionFuncion: e.target.value };
+                                      setDraft({ ...draft, finalidades: next });
+                                    }}
+                                  />
+                                ) : (
+                                  <div>{f.accionFuncion}</div>
+                                )}
+                              </td>
+                              <td className="p-3 align-top text-slate-800">
+                                {isEditing ? (
+                                  <textarea
+                                    className="w-full rounded-md border border-slate-300 p-2 text-[13.5px] leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
+                                    rows={3}
+                                    value={f.resultado}
+                                    onChange={(e) => {
+                                      const next = [...draft.finalidades];
+                                      next[idx] = { ...next[idx], resultado: e.target.value };
+                                      setDraft({ ...draft, finalidades: next });
+                                    }}
+                                  />
+                                ) : (
+                                  <div>{f.resultado}</div>
+                                )}
+                              </td>
+                              {isEditing && (
+                                <td className="p-2 align-top">
+                                  <button
+                                    type="button"
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded border border-slate-200 text-red-700 hover:bg-red-50"
+                                    onClick={() => setDraft({ ...draft, finalidades: draft.finalidades.filter((_, i) => i !== idx) })}
+                                    aria-label="Eliminar finalidad"
+                                  >
+                                    <Trash2 size={13} />
+                                  </button>
+                                </td>
+                              )}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
-                </div>
-              </section>
-            </div>
-          </article>
+                </section>
 
-          {/* PANEL LATERAL DE CONTROL, IA Y CAMBIOS DE GERENTES */}
-          {!widePreview && (
+                {/* CUADRO 4: NATURALEZA Y ALCANCE */}
+                <section className={sectionBoxCls}>
+                  <div className={sectionHeaderCls}>4. Naturaleza y Alcance</div>
+                  <div className="flex flex-col divide-y divide-slate-200 p-4">
+                    {showAutoayuda && (
+                      <div className="pb-3">
+                        <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.naturaleza} />
+                      </div>
+                    )}
+                    {(
+                      [
+                        ['entorno', '4.1 ENTORNO'],
+                        ['actividades', '4.2 ACTIVIDADES'],
+                        ['autoridadAutonomia', '4.3 AUTORIDAD Y AUTONOMÍA'],
+                        ['dimension', '4.4 DIMENSIÓN'],
+                        ['organizacion', '4.5 ORGANIZACIÓN'],
+                        ['otrosRoles', '4.6 OTROS ROLES'],
+                      ] as Array<[keyof NaturalezaAlcance, string]>
+                    ).map(([fieldKey, label]) => (
+                      <div key={fieldKey} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
+                        <label className="text-xs font-bold text-[#1E3A8A]">{label}</label>
+                        {isEditing ? (
+                          <textarea
+                            className="w-full rounded-lg border border-slate-300 p-2.5 text-[13.5px] leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
+                            rows={fieldKey === 'actividades' ? 4 : 2}
+                            value={draft.naturalezaAlcance[fieldKey]}
+                            onChange={(e) =>
+                              setDraft({
+                                ...draft,
+                                naturalezaAlcance: { ...draft.naturalezaAlcance, [fieldKey]: e.target.value },
+                              })
+                            }
+                          />
+                        ) : (
+                          <p className="text-[13.5px] leading-relaxed text-slate-900">
+                            {draft.naturalezaAlcance[fieldKey] || 'No Aplica.'}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                {/* CUADRO 5: RELACIONES */}
+                <section className={sectionBoxCls}>
+                  <div className={sectionHeaderCls}>5. Relaciones</div>
+                  <div className="p-4">
+                    {showAutoayuda && (
+                      <div className="mb-3">
+                        <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.relaciones} />
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+                        <label className="text-xs font-bold text-[#1E3A8A]">5.1 INTERNAS</label>
+                        {isEditing ? (
+                          <textarea className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-[13.5px] leading-relaxed" rows={3} value={draft.relaciones.internas} onChange={(e) => setDraft({ ...draft, relaciones: { ...draft.relaciones, internas: e.target.value } })} />
+                        ) : (
+                          <p className="text-[13.5px] leading-relaxed text-slate-800">{draft.relaciones.internas || '—'}</p>
+                        )}
+                      </div>
+                      <div className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+                        <label className="text-xs font-bold text-[#1E3A8A]">5.2 EXTERNAS</label>
+                        {isEditing ? (
+                          <textarea className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-[13.5px] leading-relaxed" rows={3} value={draft.relaciones.externas} onChange={(e) => setDraft({ ...draft, relaciones: { ...draft.relaciones, externas: e.target.value } })} />
+                        ) : (
+                          <p className="text-[13.5px] leading-relaxed text-slate-800">{draft.relaciones.externas || 'No Aplica.'}</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* CUADRO 6: PERFIL DEL CARGO */}
+                <section className={sectionBoxCls}>
+                  <div className={sectionHeaderCls}>
+                    <span>
+                      6. Perfil del Cargo{' '}
+                      <span className={`tabular-nums font-medium normal-case ${habilidadesCount > 7 ? 'text-red-200' : 'text-[#DBEAFE]'}`}>
+                        (Habilidades: {habilidadesCount}/7)
+                      </span>
+                    </span>
+                  </div>
+                  <div className="p-4">
+                    {showAutoayuda && (
+                      <div className="mb-3">
+                        <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.perfil} />
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      {(
+                        [
+                          ['nivelEducativo', '6.1 NIVEL EDUCATIVO'],
+                          ['experiencia', '6.2 EXPERIENCIA (EN AÑOS)'],
+                          ['conocimientos', '6.3 CONOCIMIENTOS'],
+                          ['habilidades', '6.4 HABILIDADES (Máx. 7)'],
+                        ] as Array<[keyof PerfilCargo, string]>
+                      ).map(([k, lbl]) => (
+                        <div key={k} className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/50 p-3">
+                          <label className="text-xs font-bold text-[#1E3A8A]">{lbl}</label>
+                          {isEditing ? (
+                            <textarea className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-[13.5px] leading-relaxed" rows={3} value={draft.perfil[k]} onChange={(e) => setDraft({ ...draft, perfil: { ...draft.perfil, [k]: e.target.value } })} />
+                          ) : (
+                            <p className="text-[13.5px] leading-relaxed text-slate-800">{draft.perfil[k] || '—'}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                {/* BLOQUE DE APROBACIÓN Y FIRMAS DIGITALES OFICIALES */}
+                <section className={sectionBoxCls}>
+                  <div className={sectionHeaderCls}>Aprobación y Firmas Digitales Oficiales (E-G-GH-015#1)</div>
+                  <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-3">
+                    <div className="rounded-lg border border-slate-300 bg-slate-50 p-3">
+                      <div className="border-b border-slate-200 pb-1.5 text-center text-xs font-bold text-[#1E3A8A]">Elaborado por:</div>
+                      <div className="mt-2 text-xs font-semibold text-slate-900">{draft.elaboratedBy}</div>
+                      <div className="tabular-nums mt-1 text-[11.5px] text-slate-500">Fecha: {draft.createdAt}</div>
+                    </div>
+
+                    <div className={`rounded-lg border p-3 ${draft.managerValidation.validated ? 'border-[#D1FAE5] bg-[#ECFDF5]' : 'border-amber-200 bg-[#FEF3C7]/60'}`}>
+                      <div className="border-b border-slate-200 pb-1.5 text-center text-xs font-bold text-[#1E3A8A]">Revisado y Aprobado por:</div>
+                      {draft.managerValidation.validated ? (
+                        <>
+                          {draft.managerValidation.signatureDataUrl && (
+                            <img src={draft.managerValidation.signatureDataUrl} alt="Firma Gerente" className="mx-auto mt-2 max-h-12 max-w-full rounded border border-[#D1FAE5] bg-white object-contain p-1" />
+                          )}
+                          <div className="mt-1.5 text-xs font-semibold text-[#047857]">{draft.managerValidation.validatedBy}</div>
+                          <div className="tabular-nums text-[11px] text-slate-600">
+                            {draft.managerValidation.validatedAt ? new Date(draft.managerValidation.validatedAt).toLocaleString('es-VE') : ''}
+                          </div>
+                        </>
+                      ) : (
+                        <div className="mt-2 text-xs text-[#B45309]">Pendiente firma del Gerente de Área.</div>
+                      )}
+                    </div>
+
+                    <div className={`rounded-lg border p-3 ${draft.collaboratorSignatures.length > 0 ? 'border-[#D1FAE5] bg-[#ECFDF5]' : 'border-slate-300 bg-slate-50'}`}>
+                      <div className="border-b border-slate-200 pb-1.5 text-center text-xs font-bold text-[#1E3A8A]">
+                        Ocupante ({draft.collaboratorSignatures.length}/{positionEmployees.length}):
+                      </div>
+                      {draft.collaboratorSignatures.length === 0 ? (
+                        <div className="mt-2 text-xs text-slate-500">Pendiente firma del colaborador.</div>
+                      ) : (
+                        <div className="mt-2 flex flex-col gap-2">
+                          {draft.collaboratorSignatures.map((sig, i) => (
+                            <div key={i} className="border-b border-dashed border-[#D1FAE5] pb-1.5 last:border-b-0">
+                              {sig.signatureDataUrl && (
+                                <img src={sig.signatureDataUrl} alt={`Firma de ${sig.employeeName}`} className="mx-auto mb-1 max-h-10 max-w-full rounded border border-[#D1FAE5] bg-white object-contain p-0.5" />
+                              )}
+                              <div className="text-xs font-semibold text-[#047857]">{sig.employeeName}</div>
+                              <div className="tabular-nums text-[10.5px] text-slate-600">
+                                {new Date(sig.signedAt).toLocaleDateString('es-VE')} · {sig.hash}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </article>
+          </div>
+
+          {/* PANEL LATERAL COMPACTO DE CONTROL, IA Y CAMBIOS DE GERENTES */}
+          {!widePreview && !fullscreenReading && (
           <aside className="no-print sticky top-20 flex flex-col gap-4">
-            <div className="flex flex-col gap-3 rounded-xl border border-[#DBEAFE] bg-white p-5 shadow-2xs">
+            <div className="flex flex-col gap-3 rounded-xl border border-[#DBEAFE] bg-white p-4 shadow-2xs">
               <div className="flex items-center gap-1.5 text-sm font-bold text-[#1E3A8A]">
                 <ShieldCheck size={16} className="text-[#1D4ED8]" /> Control Documental SGI
               </div>
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-semibold text-slate-700">Estatus de la DC</label>
-                <select
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none disabled:bg-slate-100"
-                  disabled={!isAdmin}
-                  value={draft.status}
-                  onChange={(e) => setDraft({ ...draft, status: e.target.value as DCStatus })}
-                >
-                  {STATUS_OPTIONS.map((st) => <option key={st} value={st}>{st}</option>)}
-                </select>
+                {isAdmin ? (
+                  <select
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
+                    value={draft.status}
+                    onChange={(e) => setDraft({ ...draft, status: e.target.value as DCStatus })}
+                  >
+                    {STATUS_OPTIONS.map((st) => <option key={st} value={st}>{st}</option>)}
+                  </select>
+                ) : (
+                  <div className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                    <div>
+                      <StatusBadge status={draft.status} />
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      Solo lectura — el estatus oficial lo actualiza Planificación y Gestión Humana.
+                    </span>
+                  </div>
+                )}
               </div>
               {canManagerValidateNow && (
                 <button type="button" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]" onClick={() => setSignAction('manager')}>
@@ -941,10 +1057,23 @@ export default function JobDescriptionsModule({
             {state.gerencias.map((g) => <option key={g.id} value={g.id}>{g.sigla} — {g.name}</option>)}
           </select>
         )}
-        <select className="w-56 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/50 px-3 py-2 text-sm font-medium text-[#6D28D9] focus:border-[#6D28D9] focus:outline-none" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+        <select className="w-full rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/50 px-3 py-2 text-sm font-medium text-[#6D28D9] focus:border-[#6D28D9] focus:outline-none sm:w-56" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
           <option value="all">Todos los estatus</option>
           {STATUS_OPTIONS.map((st) => <option key={st} value={st}>{st}</option>)}
         </select>
+        {(search.trim() || filterStatus !== 'all' || (!isManager && filterGerencia !== 'all')) && (
+          <button
+            type="button"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            onClick={() => {
+              setSearch('');
+              if (!isManager) setFilterGerencia('all');
+              setFilterStatus('all');
+            }}
+          >
+            <X size={13} /> Limpiar filtros
+          </button>
+        )}
       </div>
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">

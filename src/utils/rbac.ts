@@ -32,11 +32,11 @@ export const ROLE_META: Record<RoleId, RoleMetadata> = {
   },
   admin_captacion: {
     id: 'admin_captacion',
-    label: 'Administrador — Captación',
-    shortLabel: 'Admin. Captación',
+    label: 'Administrador — Captación y Desempeño',
+    shortLabel: 'Captación y Desempeño',
     badgeClass: 'bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]',
     description:
-      'Consulta de solo lectura de DC vigentes, estatus de DC en trámite y oferta salarial aprobada para convocatorias y flyers de reclutamiento.',
+      'Consulta de solo lectura de DC vigentes, diseño de flyers corporativos de vacantes, oferta salarial aprobada y evaluación con IA de Objetivos SMART.',
     defaultRoute: 'captacion',
   },
   gerente_area: {
@@ -45,7 +45,7 @@ export const ROLE_META: Record<RoleId, RoleMetadata> = {
     shortLabel: 'Gerente de Área',
     badgeClass: 'bg-[#ECFDF5] text-[#047857] border-[#D1FAE5]',
     description:
-      'Visualización y firma de revisión/validación del organigrama de su gerencia, y revisión/edición de DC bajo permiso temporal vigente.',
+      'Revisión y firma del organigrama de su gerencia, edición de DC bajo permiso temporal vigente y formulación de Objetivos SMART para los cargos de su equipo.',
     defaultRoute: 'organigrama',
   },
   colaborador: {
@@ -125,6 +125,8 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
       'dashboard',
       'organigrama',
       'descripciones',
+      'objetivos-smart',
+      'captacion',
       'sincronizacion-ia',
       'accesos-temporales',
       'repositorios',
@@ -147,9 +149,11 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canSignOwnDC: true,
     canViewAuditReports: true,
     canDownloadAuditReports: true,
+    canManageSmartObjectives: true,
+    canEvaluateSmartObjectives: true,
   },
   admin_captacion: {
-    modules: ['captacion', 'descripciones'],
+    modules: ['captacion', 'descripciones', 'objetivos-smart'],
     canViewCI: false,
     canViewSalary: true,
     canEditSalary: false,
@@ -167,9 +171,11 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canSignOwnDC: false,
     canViewAuditReports: false,
     canDownloadAuditReports: false,
+    canManageSmartObjectives: false,
+    canEvaluateSmartObjectives: true,
   },
   gerente_area: {
-    modules: ['organigrama', 'descripciones', 'repositorios'],
+    modules: ['organigrama', 'descripciones', 'objetivos-smart', 'repositorios'],
     canViewCI: true,
     canViewSalary: false,
     canEditSalary: false,
@@ -187,6 +193,8 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canSignOwnDC: true,
     canViewAuditReports: false,
     canDownloadAuditReports: false,
+    canManageSmartObjectives: true,
+    canEvaluateSmartObjectives: false,
   },
   colaborador: {
     modules: ['mi-dc'],
@@ -207,6 +215,8 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canSignOwnDC: true,
     canViewAuditReports: false,
     canDownloadAuditReports: false,
+    canManageSmartObjectives: false,
+    canEvaluateSmartObjectives: false,
   },
   auditor_sgc: {
     modules: ['auditoria', 'dashboard', 'organigrama', 'descripciones', 'repositorios'],
@@ -227,6 +237,8 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canSignOwnDC: false,
     canViewAuditReports: true,
     canDownloadAuditReports: false,
+    canManageSmartObjectives: false,
+    canEvaluateSmartObjectives: false,
   },
 };
 

@@ -6,6 +6,7 @@ import DashboardModule, { computeKpis } from './components/DashboardModule';
 import CaptacionPortal from './components/CaptacionPortal';
 import OrgChartModule from './components/OrgChartModule';
 import JobDescriptionsModule from './components/JobDescriptionsModule';
+import SmartObjectivesModule from './components/SmartObjectivesModule';
 import CollaboratorPortal from './components/CollaboratorPortal';
 import AiDatabaseSyncModule from './components/AiDatabaseSyncModule';
 import TempAccessModule, { type NewTempAccessInput } from './components/TempAccessModule';
@@ -40,6 +41,8 @@ import type {
   Position,
   SalaryOffer,
   SignaturePayload,
+  SmartAiEvaluation,
+  SmartObjective,
   TemporaryAccessGrant,
   UserProfile,
 } from './types/hr';
@@ -814,25 +817,152 @@ export default function App() {
     return list;
   }, [state, user]);
 
+  const handleSaveSmartObjective = (obj: SmartObjective, isNew: boolean) => {
+    const auditEntry = logAudit(
+      isNew ? 'OBJETIVO_SMART_CREADO' : 'OBJETIVO_SMART_ACTUALIZADO',
+      'Objetivos SMART',
+      obj.positionCode,
+      `${obj.createdBy} ${isNew ? 'formuló' : 'actualizó'} el objetivo SMART "${obj.title}" para ${obj.positionTitle}.`
+    );
+    updateState((prev) => {
+      void persistDocument('smartObjectives', obj.id, obj);
+      const exists = prev.smartObjectives.some((o) => o.id === obj.id);
+      return {
+        ...prev,
+        smartObjectives: exists
+          ? prev.smartObjectives.map((o) => (o.id === obj.id ? obj : o))
+          : [obj, ...prev.smartObjectives],
+        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+      };
+    });
+    showToast(
+      isNew
+        ? `Objetivo SMART guardado para ${obj.positionTitle} y disponible para evaluación de Desempeño.`
+        : `Objetivo SMART actualizado (${obj.positionCode}).`
+    );
+  };
+
+  const handleDeleteSmartObjective = (objectiveId: string) => {
+    if (!state) return;
+    const target = state.smartObjectives.find((o) => o.id === objectiveId);
+    const auditEntry = logAudit(
+      'OBJETIVO_SMART_ELIMINADO',
+      'Objetivos SMART',
+      target?.positionCode ?? objectiveId,
+      `Eliminó el objetivo SMART "${target?.title ?? ''}".`
+    );
+    updateState((prev) => ({
+      ...prev,
+      smartObjectives: prev.smartObjectives.filter((o) => o.id !== objectiveId),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
+    showToast('Objetivo SMART eliminado.');
+  };
+
+  const handleSaveSmartEvaluation = (objectiveId: string, evaluation: SmartAiEvaluation) => {
+    if (!state) return;
+    const target = state.smartObjectives.find((o) => o.id === objectiveId);
+    const auditEntry = logAudit(
+      'OBJETIVO_SMART_EVALUADO_IA',
+      'Objetivos SMART',
+      target?.positionCode ?? objectiveId,
+      `Evaluador IA SMART calificó "${target?.title ?? ''}" con ${evaluation.overallScore}/100 (${evaluation.qualityTier}).`
+    );
+    updateState((prev) => {
+      const nextList = prev.smartObjectives.map((o) =>
+        o.id === objectiveId ? { ...o, evaluation } : o
+      );
+      const updated = nextList.find((o) => o.id === objectiveId);
+      if (updated) void persistDocument('smartObjectives', objectiveId, updated);
+      return {
+        ...prev,
+        smartObjectives: nextList,
+        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+      };
+    });
+    showToast(`Objetivo evaluado con IA: ${evaluation.overallScore}/100 (${evaluation.qualityTier}).`);
+  };
+
   const navBadges = useMemo<Partial<Record<ModuleRoute, number>>>(() => {
     if (!state || !user) return {};
     const kpis = computeKpis(state);
+    const pendingSmart = state.smartObjectives.filter((o) => !o.evaluation).length;
     return {
       descripciones: user.role === ROLES.ADMIN_PLANIFICACION ? kpis.missingDCs + kpis.pendingValidationDCs : 0,
       'accesos-temporales': state.temporaryAccess.filter((g) => isGrantActive(g)).length,
+      'objetivos-smart':
+        user.role === ROLES.ADMIN_CAPTACION || user.role === ROLES.ADMIN_PLANIFICACION ? pendingSmart : 0,
     };
   }, [state, user]);
 
   const globalSearchMatches = useMemo(() => {
-    if (!state || !user || globalSearch.trim().length < 2) return null;
-    const q = globalSearch.toLowerCase();
+    if (!state || !user || !permissions || globalSearch.trim().length < 2) return null;
+    const q = globalSearch.trim().toLowerCase();
     const isMgr = user.role === ROLES.GERENTE_AREA;
+
     const dcs = state.jobDescriptions
       .filter((d) => !isMgr || d.gerenciaId === user.gerenciaId)
-      .filter((d) => d.title.toLowerCase().includes(q) || d.sgiCode.toLowerCase().includes(q))
-      .slice(0, 6);
-    return { dcs };
-  }, [state, user, globalSearch]);
+      .filter(
+        (d) =>
+          d.title.toLowerCase().includes(q) ||
+          d.sgiCode.toLowerCase().includes(q) ||
+          d.gerenciaName.toLowerCase().includes(q)
+      )
+      .slice(0, 5);
+
+    const gerencias = permissions.modules.includes('organigrama')
+      ? state.gerencias
+          .filter((g) => !isMgr || g.id === user.gerenciaId)
+          .filter(
+            (g) =>
+              g.name.toLowerCase().includes(q) ||
+              g.fullCode.toLowerCase().includes(q) ||
+              g.sigla.toLowerCase().includes(q)
+          )
+          .slice(0, 4)
+      : [];
+
+    const positions = permissions.modules.includes('organigrama')
+      ? state.positions
+          .filter((p) => !isMgr || p.gerenciaId === user.gerenciaId)
+          .filter(
+            (p) =>
+              p.title.toLowerCase().includes(q) ||
+              p.code.toLowerCase().includes(q) ||
+              p.department.toLowerCase().includes(q)
+          )
+          .slice(0, 5)
+      : [];
+
+    const employees =
+      permissions.canViewCI && permissions.modules.includes('organigrama')
+        ? state.employees
+            .filter((e) => !isMgr || e.gerenciaId === user.gerenciaId)
+            .filter(
+              (e) =>
+                e.fullName.toLowerCase().includes(q) ||
+                e.email.toLowerCase().includes(q) ||
+                (e.ficha ?? '').toLowerCase().includes(q)
+            )
+            .slice(0, 4)
+        : [];
+
+    const smarts = permissions.modules.includes('objetivos-smart')
+      ? state.smartObjectives
+          .filter((o) => !isMgr || o.gerenciaId === user.gerenciaId)
+          .filter(
+            (o) =>
+              o.title.toLowerCase().includes(q) ||
+              o.positionTitle.toLowerCase().includes(q) ||
+              o.gerenciaName.toLowerCase().includes(q) ||
+              o.createdBy.toLowerCase().includes(q)
+          )
+          .slice(0, 4)
+      : [];
+
+    const total = dcs.length + gerencias.length + positions.length + employees.length + smarts.length;
+    return { dcs, gerencias, positions, employees, smarts, total };
+  }, [state, user, permissions, globalSearch]);
 
   if (!authReady || !state) {
     return (
@@ -863,32 +993,118 @@ export default function App() {
         badges={navBadges}
       >
         {globalSearchMatches && (
-          <div className="rounded-xl border border-[#DDD6FE] bg-[#F5F3FF] p-4">
-            <div className="mb-2.5 flex items-center justify-between">
+          <div className="rounded-xl border border-[#DDD6FE] bg-[#F5F3FF] p-4 shadow-2xs">
+            <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#6D28D9]">
-                <Search size={14} /> Resultados rápidos para "{globalSearch}" ({globalSearchMatches.dcs.length})
+                <Search size={14} /> Resultados rápidos para "{globalSearch}" ({globalSearchMatches.total})
               </div>
-              <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#DDD6FE] bg-white text-slate-600 hover:text-[#6D28D9]" onClick={() => setGlobalSearch('')}>
-                <X size={14} />
+              <button
+                type="button"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-[#DDD6FE] bg-white px-2.5 text-xs font-semibold text-slate-600 hover:text-[#6D28D9]"
+                onClick={() => setGlobalSearch('')}
+              >
+                <X size={13} /> Limpiar
               </button>
             </div>
-            {globalSearchMatches.dcs.length === 0 ? (
-              <div className="text-xs text-slate-600">Sin coincidencias visibles para su rol.</div>
+            {globalSearchMatches.total === 0 ? (
+              <div className="text-xs text-slate-600">Sin coincidencias visibles para su rol actual.</div>
             ) : (
-              <div className="flex flex-wrap gap-2">
-                {globalSearchMatches.dcs.map((dc) => (
-                  <button
-                    key={dc.id}
-                    type="button"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-white px-3 text-xs font-medium text-slate-800 transition hover:bg-[#F5F3FF]"
-                    onClick={() => {
-                      setGlobalSearch('');
-                      handleOpenDC(dc.id);
-                    }}
-                  >
-                    <strong className="tabular-nums text-[#1E3A8A]">{dc.sgiCode}</strong> · {dc.title}
-                  </button>
-                ))}
+              <div className="flex flex-col gap-2.5">
+                {globalSearchMatches.dcs.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#1E3A8A]">DC:</span>
+                    {globalSearchMatches.dcs.map((dc) => (
+                      <button
+                        key={dc.id}
+                        type="button"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-[#EFF6FF]"
+                        onClick={() => {
+                          setGlobalSearch('');
+                          handleOpenDC(dc.id);
+                        }}
+                      >
+                        <strong className="tabular-nums text-[#1E3A8A]">{dc.sgiCode}</strong> · {dc.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {globalSearchMatches.gerencias.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#047857]">Gerencias:</span>
+                    {globalSearchMatches.gerencias.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#D1FAE5] bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-[#ECFDF5]"
+                        onClick={() => {
+                          setGlobalSearch('');
+                          handleNavigate('organigrama');
+                        }}
+                      >
+                        <strong className="tabular-nums text-[#047857]">{g.fullCode}</strong> · {g.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {globalSearchMatches.positions.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8]">Cargos:</span>
+                    {globalSearchMatches.positions.map((pos) => (
+                      <button
+                        key={pos.id}
+                        type="button"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-slate-50"
+                        onClick={() => {
+                          setGlobalSearch('');
+                          if (pos.dcId) handleOpenDC(pos.dcId);
+                          else handleNavigate('organigrama');
+                        }}
+                      >
+                        <strong className="tabular-nums text-[#1D4ED8]">{pos.code}</strong> · {pos.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {globalSearchMatches.employees.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Colaboradores:</span>
+                    {globalSearchMatches.employees.map((emp) => (
+                      <button
+                        key={emp.id}
+                        type="button"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-slate-50"
+                        onClick={() => {
+                          setGlobalSearch('');
+                          handleNavigate('organigrama');
+                        }}
+                      >
+                        <strong>{emp.fullName}</strong> · {emp.email}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {globalSearchMatches.smarts.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#6D28D9]">SMART:</span>
+                    {globalSearchMatches.smarts.map((sm) => (
+                      <button
+                        key={sm.id}
+                        type="button"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-[#F5F3FF]"
+                        onClick={() => {
+                          setGlobalSearch('');
+                          handleNavigate('objetivos-smart');
+                        }}
+                      >
+                        <strong className="text-[#6D28D9]">{sm.positionTitle}:</strong> {sm.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -906,6 +1122,19 @@ export default function App() {
 
         {activeRoute === 'captacion' && (
           <CaptacionPortal state={state} permissions={permissions} onOpenDC={handleOpenDC} onToast={showToast} />
+        )}
+
+        {activeRoute === 'objetivos-smart' && (
+          <SmartObjectivesModule
+            user={user}
+            state={state}
+            permissions={permissions}
+            onSaveObjective={handleSaveSmartObjective}
+            onDeleteObjective={handleDeleteSmartObjective}
+            onSaveEvaluation={handleSaveSmartEvaluation}
+            onOpenDC={handleOpenDC}
+            onToast={showToast}
+          />
         )}
 
         {activeRoute === 'organigrama' && (
@@ -968,7 +1197,7 @@ export default function App() {
 
       {toast && (
         <div
-          className="no-print fixed right-6 bottom-6 z-80 flex max-w-md items-center gap-2.5 rounded-lg border border-[#1D4ED8]/40 bg-[#1E3A8A] px-4 py-3 text-[13.5px] text-white shadow-lg"
+          className="no-print fixed right-4 bottom-4 z-80 flex max-w-md items-center gap-2.5 rounded-lg border border-[#1D4ED8]/40 bg-[#1E3A8A] px-4 py-3 text-[13.5px] text-white shadow-lg sm:right-6 sm:bottom-6"
           role="status"
           aria-live="polite"
         >

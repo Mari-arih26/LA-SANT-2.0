@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ShieldCheck, Clock, PenTool, CheckCircle2, Lock, FileText } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import SignatureModal from './SignatureModal';
+import ApprovalTimeline, { getDCLifecycle } from './ApprovalTimeline';
 import { getActiveCollaboratorGrant, formatRemainingTime } from '../utils/rbac';
 import type { AppState, SignaturePayload, UserProfile } from '../types/hr';
 
@@ -51,8 +52,11 @@ export default function CollaboratorPortal({
     );
   }
 
+  const boxCls = 'overflow-hidden rounded-lg border border-slate-300 bg-white';
+  const hdrCls = 'bg-[#1E3A8A] px-4 py-2 text-center text-xs font-bold uppercase tracking-wider text-white';
+
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#DDD6FE] bg-[#F5F3FF] p-5">
         <div className="flex items-start gap-3">
           <ShieldCheck size={22} className="mt-0.5 shrink-0 text-[#6D28D9]" />
@@ -67,7 +71,7 @@ export default function CollaboratorPortal({
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
           <span className="tabular-nums inline-flex items-center gap-1 rounded-full border border-[#DDD6FE] bg-white px-3 py-1 text-xs font-semibold text-[#6D28D9]">
             <Clock size={12} /> {formatRemainingTime(activeGrant.expiresAt)}
           </span>
@@ -78,7 +82,7 @@ export default function CollaboratorPortal({
           ) : (
             <button
               type="button"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#059669] px-4 text-xs font-semibold text-white transition hover:bg-[#047857]"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#059669] px-4 text-xs font-semibold text-white transition hover:bg-[#047857]"
               onClick={() => setShowSignModal(true)}
             >
               <PenTool size={14} /> Firmar mi Descripción de Cargo
@@ -86,6 +90,8 @@ export default function CollaboratorPortal({
           )}
         </div>
       </div>
+
+      <ApprovalTimeline entityType="dc" {...getDCLifecycle(assignedDC)} compact />
 
       {existingSignature && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-4 py-3 text-[13px] text-[#047857]">
@@ -99,19 +105,19 @@ export default function CollaboratorPortal({
             </div>
           </div>
           {existingSignature.signatureDataUrl && (
-            <img src={existingSignature.signatureDataUrl} alt="Su firma registrada" className="max-h-11 rounded border border-[#D1FAE5] bg-white" />
+            <img src={existingSignature.signatureDataUrl} alt="Su firma registrada" className="max-h-12 rounded border border-[#D1FAE5] bg-white object-contain p-1" />
           )}
         </div>
       )}
 
-      <article className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
+      <article className="overflow-hidden rounded-xl border border-slate-300 bg-white font-sans text-[13.5px] leading-relaxed text-slate-900 shadow-sm">
         <div className="grid grid-cols-1 border-b-2 border-[#1E3A8A] md:grid-cols-[200px_1fr_210px]">
           <div className="flex items-center justify-center border-b border-slate-200 p-4 md:border-r md:border-b-0">
             <LaSanteLogo height={30} showSubtitle={false} />
           </div>
           <div className="flex flex-col items-center justify-center border-b border-slate-200 p-4 text-center md:border-r md:border-b-0">
             <div className="text-[15px] font-bold text-[#1E3A8A]">DESCRIPCIÓN DE CARGOS</div>
-            <div className="mt-1 text-[13px] font-semibold text-slate-900">{assignedDC.title}</div>
+            <div className="mt-1 text-[13.5px] font-semibold text-slate-900">{assignedDC.title}</div>
             <div className="mt-0.5 text-[11px] text-slate-500">Laboratorios La Santé C.A. · P-G-GH-015 v.4</div>
           </div>
           <div className="tabular-nums flex flex-col justify-center gap-0.5 bg-[#EFF6FF]/50 p-3.5 text-xs">
@@ -123,37 +129,36 @@ export default function CollaboratorPortal({
         </div>
 
         <div className="flex flex-col gap-5 p-6">
-          <div className="grid grid-cols-1 gap-3 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF]/40 p-3.5 text-[13px] md:grid-cols-2">
-            <div><span className="block text-[11px] text-slate-500">Unidad</span><strong>{assignedDC.gerenciaName}</strong></div>
-            <div><span className="block text-[11px] text-slate-500">Código DC</span><strong className="tabular-nums text-[#1E3A8A]">{assignedDC.sgiCode}</strong></div>
-            <div><span className="block text-[11px] text-slate-500">Localización</span><strong>{assignedDC.sede}</strong></div>
-            <div><span className="block text-[11px] text-slate-500">Reporta a</span><strong>{assignedDC.reportsTo}</strong></div>
-          </div>
-
-          <section>
-            <div className="rounded-md border-l-3 border-[#1D4ED8] bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold uppercase text-[#1E3A8A]">
-              2. Propósito General
+          <section className={boxCls}>
+            <div className={hdrCls}>1. Identificación del Cargo</div>
+            <div className="grid grid-cols-1 gap-3 bg-[#EFF6FF]/20 p-4 text-[13.5px] md:grid-cols-2">
+              <div><span className="block text-xs text-slate-500">Unidad</span><strong>{assignedDC.gerenciaName}</strong></div>
+              <div><span className="block text-xs text-slate-500">Código DC</span><strong className="tabular-nums text-[#1E3A8A]">{assignedDC.sgiCode}</strong></div>
+              <div><span className="block text-xs text-slate-500">Localización</span><strong>{assignedDC.sede}</strong></div>
+              <div><span className="block text-xs text-slate-500">Reporta a</span><strong>{assignedDC.reportsTo}</strong></div>
             </div>
-            <p className="mt-2.5 text-[13.5px] leading-relaxed text-slate-900">{assignedDC.purpose}</p>
           </section>
 
-          <section>
-            <div className="rounded-md border-l-3 border-[#1D4ED8] bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold uppercase text-[#1E3A8A]">
-              3. Finalidades
-            </div>
-            <div className="mt-2.5 overflow-x-auto rounded-lg border border-slate-300">
-              <table className="w-full border-collapse text-[13px]">
+          <section className={boxCls}>
+            <div className={hdrCls}>2. Propósito General</div>
+            <p className="p-4 text-[13.5px] leading-relaxed text-slate-900">{assignedDC.purpose}</p>
+          </section>
+
+          <section className={boxCls}>
+            <div className={hdrCls}>3. Finalidades</div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[13.5px]">
                 <thead>
-                  <tr className="border-b border-[#DBEAFE] bg-[#EFF6FF]/55 text-left text-[11px] font-bold uppercase text-[#1E3A8A]">
-                    <th className="w-[54%] px-3 py-2.5">ACCIÓN Y FUNCIÓN (¿Qué Hace?)</th>
+                  <tr className="border-b border-[#DBEAFE] bg-[#EFF6FF]/55 text-center text-[11.5px] font-bold uppercase text-[#1E3A8A]">
+                    <th className="w-[54%] border-r border-slate-200 px-3 py-2.5">ACCIÓN Y FUNCIÓN (¿Qué Hace?)</th>
                     <th className="w-[46%] px-3 py-2.5">RESULTADO (¿Para Qué Lo Hace?)</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {assignedDC.finalidades.map((f, i) => (
                     <tr key={i}>
-                      <td className="p-2.5">{f.accionFuncion}</td>
-                      <td className="p-2.5 text-slate-700">{f.resultado}</td>
+                      <td className="border-r border-slate-200 p-3">{f.accionFuncion}</td>
+                      <td className="p-3 text-slate-700">{f.resultado}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -161,31 +166,33 @@ export default function CollaboratorPortal({
             </div>
           </section>
 
-          <section>
-            <div className="rounded-md border-l-3 border-[#1D4ED8] bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold uppercase text-[#1E3A8A]">
-              4. Naturaleza y Alcance
-            </div>
-            <div className="mt-2.5 flex flex-col gap-2 text-[13px] text-slate-800">
-              <div><strong>4.1 Entorno:</strong> {assignedDC.naturalezaAlcance.entorno}</div>
-              <div><strong>4.2 Actividades:</strong> {assignedDC.naturalezaAlcance.actividades}</div>
-              <div><strong>4.3 Autoridad y Autonomía:</strong> {assignedDC.naturalezaAlcance.autoridadAutonomia}</div>
-              <div><strong>4.4 Dimensión:</strong> {assignedDC.naturalezaAlcance.dimension}</div>
-              <div><strong>4.5 Organización:</strong> {assignedDC.naturalezaAlcance.organizacion}</div>
-              <div><strong>4.6 Otros Roles:</strong> {assignedDC.naturalezaAlcance.otrosRoles}</div>
+          <section className={boxCls}>
+            <div className={hdrCls}>4. Naturaleza y Alcance</div>
+            <div className="flex flex-col gap-2.5 p-4 text-[13.5px] text-slate-800">
+              <div><strong className="text-[#1E3A8A]">4.1 Entorno:</strong> {assignedDC.naturalezaAlcance.entorno}</div>
+              <div><strong className="text-[#1E3A8A]">4.2 Actividades:</strong> {assignedDC.naturalezaAlcance.actividades}</div>
+              <div><strong className="text-[#1E3A8A]">4.3 Autoridad y Autonomía:</strong> {assignedDC.naturalezaAlcance.autoridadAutonomia}</div>
+              <div><strong className="text-[#1E3A8A]">4.4 Dimensión:</strong> {assignedDC.naturalezaAlcance.dimension}</div>
+              <div><strong className="text-[#1E3A8A]">4.5 Organización:</strong> {assignedDC.naturalezaAlcance.organizacion}</div>
+              <div><strong className="text-[#1E3A8A]">4.6 Otros Roles:</strong> {assignedDC.naturalezaAlcance.otrosRoles}</div>
             </div>
           </section>
 
-          <section>
-            <div className="rounded-md border-l-3 border-[#1D4ED8] bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold uppercase text-[#1E3A8A]">
-              5. Relaciones y 6. Perfil del Cargo
+          <section className={boxCls}>
+            <div className={hdrCls}>5. Relaciones</div>
+            <div className="grid grid-cols-1 gap-3 p-4 text-[13.5px] text-slate-800 md:grid-cols-2">
+              <div><strong className="text-[#1E3A8A]">5.1 Internas:</strong> {assignedDC.relaciones.internas}</div>
+              <div><strong className="text-[#1E3A8A]">5.2 Externas:</strong> {assignedDC.relaciones.externas}</div>
             </div>
-            <div className="mt-2.5 grid grid-cols-1 gap-2.5 text-[13px] text-slate-800 md:grid-cols-2">
-              <div><strong>5.1 Internas:</strong> {assignedDC.relaciones.internas}</div>
-              <div><strong>5.2 Externas:</strong> {assignedDC.relaciones.externas}</div>
-              <div><strong>6.1 Nivel Educativo:</strong> {assignedDC.perfil.nivelEducativo}</div>
-              <div><strong>6.2 Experiencia:</strong> {assignedDC.perfil.experiencia}</div>
-              <div><strong>6.3 Conocimientos:</strong> {assignedDC.perfil.conocimientos}</div>
-              <div><strong>6.4 Habilidades:</strong> {assignedDC.perfil.habilidades}</div>
+          </section>
+
+          <section className={boxCls}>
+            <div className={hdrCls}>6. Perfil del Cargo</div>
+            <div className="grid grid-cols-1 gap-3 p-4 text-[13.5px] text-slate-800 md:grid-cols-2">
+              <div><strong className="text-[#1E3A8A]">6.1 Nivel Educativo:</strong> {assignedDC.perfil.nivelEducativo}</div>
+              <div><strong className="text-[#1E3A8A]">6.2 Experiencia:</strong> {assignedDC.perfil.experiencia}</div>
+              <div><strong className="text-[#1E3A8A]">6.3 Conocimientos:</strong> {assignedDC.perfil.conocimientos}</div>
+              <div><strong className="text-[#1E3A8A]">6.4 Habilidades:</strong> {assignedDC.perfil.habilidades}</div>
             </div>
           </section>
 
