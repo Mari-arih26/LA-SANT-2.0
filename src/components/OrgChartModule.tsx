@@ -68,14 +68,14 @@ const VIEW_MODES: Array<{ id: OrgViewMode; label: string }> = [
 ];
 
 const PALETTES: Array<{ id: OrgPalette; label: string; bg: string; topBg: string }> = [
-  { id: 'institucional', label: 'Institucional La Santé', bg: 'bg-[#F8FAFC]', topBg: 'bg-[#001B71] border-[#001B71]' },
-  { id: 'clinico', label: 'Clínico Teal', bg: 'bg-[#F0FDFA]', topBg: 'bg-[#0D9488] border-[#0D9488]' },
-  { id: 'ejecutivo', label: 'Ejecutivo Grafito', bg: 'bg-[#F8FAFC]', topBg: 'bg-slate-800 border-slate-800' },
+  { id: 'institucional', label: 'Institucional Azul & Lila', bg: 'bg-[#F8FAFC]', topBg: 'bg-[#1E3A8A] border-[#1E3A8A]' },
+  { id: 'clinico', label: 'Clínico Esmeralda', bg: 'bg-[#ECFDF5]/60', topBg: 'bg-[#047857] border-[#047857]' },
+  { id: 'ejecutivo', label: 'Morado Corporativo', bg: 'bg-[#F5F3FF]/50', topBg: 'bg-[#6D28D9] border-[#6D28D9]' },
   { id: 'auditoria', label: 'Monocromo Auditoría', bg: 'bg-white', topBg: 'bg-slate-700 border-slate-700' },
 ];
 
 const CARD_STYLES: Array<{ id: OrgCardStyle; label: string; widthClass: string }> = [
-  { id: 'clasico', label: 'Clásico Corporativo', widthClass: 'w-[224px] p-3' },
+  { id: 'clasico', label: 'Clásico Corporativo', widthClass: 'w-[228px] p-3' },
   { id: 'compacto', label: 'Compacto', widthClass: 'w-[196px] px-3 py-2.5' },
   { id: 'detallado', label: 'Tarjeta Detallada', widthClass: 'w-[248px] p-3.5' },
 ];
@@ -111,6 +111,7 @@ export default function OrgChartModule({
   const [showSignModal, setShowSignModal] = useState(false);
   const [showNewPosModal, setShowNewPosModal] = useState(false);
   const [editingSalary, setEditingSalary] = useState<SalaryOffer | null>(null);
+  const [exportingFormat, setExportingFormat] = useState<'svg' | 'png' | 'pdf' | null>(null);
 
   const [newPosForm, setNewPosForm] = useState({
     code: '',
@@ -187,29 +188,38 @@ export default function OrgChartModule({
   };
 
   const handleExportPng = async () => {
+    setExportingFormat('png');
     try {
       await exportOrgChartAsPng(exportParams, permissions);
       onToast?.('Organigrama exportado como esquema gráfico oficial PNG con logo La Santé.');
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'Error al exportar PNG.');
+    } finally {
+      setExportingFormat(null);
     }
   };
 
   const handleExportSvg = async () => {
+    setExportingFormat('svg');
     try {
       await exportOrgChartAsSvg(exportParams, permissions);
       onToast?.('Organigrama exportado como diagrama vectorial SVG editable (P-G-GH-013).');
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'Error al exportar SVG.');
+    } finally {
+      setExportingFormat(null);
     }
   };
 
   const handleExportVisualPdf = async () => {
+    setExportingFormat('pdf');
     try {
       await exportOrgChartAsVisualPdf(exportParams, permissions);
       onToast?.('Organigrama exportado como diagrama visual horizontal PDF (P-G-GH-013 v.3).');
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'Error al exportar PDF.');
+    } finally {
+      setExportingFormat(null);
     }
   };
 
@@ -288,9 +298,9 @@ export default function OrgChartModule({
             className={`${activeCardStyle.widthClass} rounded-lg text-left shadow-2xs transition hover:-translate-y-0.5 hover:shadow-sm ${
               isTop
                 ? `${activePalette.topBg} text-white`
-                : 'border border-slate-300 bg-white text-slate-900 hover:border-[#0F4C81]'
-            } ${node.isAdvisory ? 'border-2 border-dashed border-[#0D9488]' : 'border'} ${
-              selectedPositionId === node.id ? 'ring-3 ring-[#0F4C81]/20 border-[#0F4C81]' : ''
+                : 'border border-slate-300 bg-white text-slate-900 hover:border-[#6D28D9]'
+            } ${node.isAdvisory ? 'border-2 border-dashed border-[#7C3AED]' : 'border'} ${
+              selectedPositionId === node.id ? 'ring-3 ring-[#6D28D9]/25 border-[#6D28D9]' : ''
             }`}
           >
             <div
@@ -299,7 +309,9 @@ export default function OrgChartModule({
               }`}
             >
               <span className="truncate">{node.code}</span>
-              <span className="shrink-0">{node.isAdvisory ? 'Asesoría' : node.level}</span>
+              <span className={`shrink-0 ${node.isAdvisory && !isTop ? 'text-[#6D28D9]' : ''}`}>
+                {node.isAdvisory ? 'Asesoría' : node.level}
+              </span>
             </div>
             <div className={`mt-1 text-[13px] font-semibold leading-snug ${isTop ? 'text-white' : 'text-slate-900'}`}>
               {node.title}
@@ -315,17 +327,17 @@ export default function OrgChartModule({
                   occupants.length === 0
                     ? isTop
                       ? 'text-red-200'
-                      : 'text-red-600'
+                      : 'text-[#B91C1C]'
                     : isTop
-                    ? 'text-teal-200'
-                    : 'text-[#001B71]'
+                    ? 'text-[#D1FAE5]'
+                    : 'text-[#1E3A8A]'
                 }`}
               >
                 <span className="truncate">{subtitleText}</span>
                 {!hasDC && (
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                      isTop ? 'bg-white/20 text-white' : 'bg-red-50 text-red-800'
+                      isTop ? 'bg-white/20 text-white' : 'bg-[#FEE2E2] text-[#B91C1C]'
                     }`}
                   >
                     Sin DC
@@ -340,7 +352,7 @@ export default function OrgChartModule({
               type="button"
               onClick={(e) => toggleCollapseNode(e, node.id)}
               title={isCollapsed ? 'Desplegar subordinados' : 'Contraer subordinados'}
-              className="no-print -mt-2.5 z-10 inline-flex h-5 items-center gap-0.5 rounded-full border border-slate-300 bg-white px-1.5 text-[10px] font-bold text-slate-600 shadow-2xs hover:border-[#0F4C81] hover:text-[#0F4C81]"
+              className="no-print -mt-2.5 z-10 inline-flex h-5 items-center gap-0.5 rounded-full border border-[#DDD6FE] bg-[#F5F3FF] px-1.5 text-[10px] font-bold text-[#6D28D9] shadow-2xs transition hover:border-[#6D28D9] hover:bg-[#EDE9FE]"
             >
               {isCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
               {isCollapsed && <span className="tabular-nums">{node.children.length}</span>}
@@ -373,18 +385,18 @@ export default function OrgChartModule({
     <div className="flex flex-col gap-5">
       <div className="no-print flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
+          <h1 className="text-[22px] font-bold tracking-tight text-[#1E3A8A]">
             Organigramas Oficiales por Gerencia (P-G-GH-013 v.3)
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-600">
-            Estructura jerárquica desplegable de Laboratorios La Santé C.A. (8 Gerencias). Línea continua = subordinación · Línea discontinua = asesoría.
+            Estructura jerárquica desplegable de Laboratorios La Santé C.A. (8 Gerencias). Línea continua = subordinación · Línea discontinua violeta = asesoría.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {permissions.canManageOrgChart && (
             <button
               type="button"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3.5 text-[13px] font-medium text-white hover:bg-[#0B3A63]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 text-[13px] font-semibold text-white transition hover:bg-[#1E3A8A]"
               onClick={() => setShowNewPosModal(true)}
             >
               <Plus size={15} /> Registrar Cargo
@@ -394,35 +406,38 @@ export default function OrgChartModule({
             <>
               <button
                 type="button"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 transition hover:bg-slate-50"
                 onClick={() => window.print()}
               >
                 <Printer size={15} /> Imprimir
               </button>
               <button
                 type="button"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                disabled={exportingFormat !== null}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3 text-[13px] font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE] disabled:opacity-50"
                 onClick={handleExportSvg}
               >
-                <FileCode2 size={15} /> Vector SVG
+                <FileCode2 size={15} /> {exportingFormat === 'svg' ? 'Generando SVG...' : 'Vector SVG'}
               </button>
               <button
                 type="button"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                disabled={exportingFormat !== null}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-3 text-[13px] font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE] disabled:opacity-50"
                 onClick={handleExportPng}
               >
-                <ImageIcon size={15} /> Esquema PNG
+                <ImageIcon size={15} /> {exportingFormat === 'png' ? 'Generando PNG...' : 'Esquema PNG'}
               </button>
               <button
                 type="button"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                disabled={exportingFormat !== null}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3 text-[13px] font-semibold text-[#047857] transition hover:bg-[#D1FAE5] disabled:opacity-50"
                 onClick={handleExportVisualPdf}
               >
-                <FileDown size={15} /> Diagrama PDF
+                <FileDown size={15} /> {exportingFormat === 'pdf' ? 'Generando PDF...' : 'Diagrama PDF'}
               </button>
             </>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-[#FEF3C7] px-3 py-1 text-xs font-semibold text-[#B45309]">
               <Lock size={12} /> Exportación restringida para su rol
             </span>
           )}
@@ -431,11 +446,11 @@ export default function OrgChartModule({
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
         {/* Barra de controles */}
-        <div className="no-print flex flex-wrap items-center gap-2.5 border-b border-slate-200 bg-white px-5 py-3.5">
+        <div className="no-print flex flex-wrap items-center gap-2.5 border-b border-[#DBEAFE] bg-[#EFF6FF]/45 px-5 py-3.5">
           <div className="flex items-center gap-2">
-            <Network size={15} className="text-[#001B71]" />
+            <Network size={15} className="text-[#1E3A8A]" />
             <select
-              className="w-80 rounded-lg border border-slate-300 bg-white px-3 py-2 text-[13px] font-semibold text-slate-900 focus:border-[#0F4C81] focus:outline-none"
+              className="w-80 rounded-lg border border-[#DBEAFE] bg-white px-3 py-2 text-[13px] font-semibold text-[#1E3A8A] focus:border-[#1D4ED8] focus:outline-none"
               value={selectedGerenciaId}
               onChange={(e) => {
                 setSelectedGerenciaId(e.target.value);
@@ -453,9 +468,9 @@ export default function OrgChartModule({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <Eye size={14} className="text-slate-500" />
+            <Eye size={14} className="text-[#6D28D9]" />
             <select
-              className="w-68 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#0F4C81] focus:outline-none"
+              className="w-68 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/60 px-2.5 py-2 text-[13px] font-medium text-[#6D28D9] focus:border-[#6D28D9] focus:bg-white focus:outline-none"
               value={viewMode}
               onChange={(e) => setViewMode(e.target.value as OrgViewMode)}
               aria-label="Modo de visualización del organigrama"
@@ -467,9 +482,9 @@ export default function OrgChartModule({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <Palette size={14} className="text-slate-500" />
+            <Palette size={14} className="text-[#6D28D9]" />
             <select
-              className="w-44 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#0F4C81] focus:outline-none"
+              className="w-48 rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#6D28D9] focus:outline-none"
               value={palette}
               onChange={(e) => setPalette(e.target.value as OrgPalette)}
               aria-label="Paleta visual"
@@ -481,7 +496,7 @@ export default function OrgChartModule({
           </div>
 
           <select
-            className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#0F4C81] focus:outline-none"
+            className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#6D28D9] focus:outline-none"
             value={cardStyle}
             onChange={(e) => setCardStyle(e.target.value as OrgCardStyle)}
             aria-label="Estilo de tarjeta"
@@ -499,7 +514,7 @@ export default function OrgChartModule({
               <LaSanteLogo height={24} showSubtitle={false} />
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="tabular-nums text-[13px] font-bold text-[#001B71]">
+                  <span className="tabular-nums text-[13px] font-bold text-[#1E3A8A]">
                     {currentGerencia.fullCode}
                   </span>
                   <strong className="text-sm text-slate-900">
@@ -515,10 +530,10 @@ export default function OrgChartModule({
 
             <div className="flex flex-wrap items-center gap-2.5">
               {currentGerencia.managerValidation.validated ? (
-                <div className="flex items-center gap-2.5 rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5">
-                  <ShieldCheck size={17} className="text-[#0D9488]" />
+                <div className="flex items-center gap-2.5 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3 py-1.5">
+                  <ShieldCheck size={17} className="text-[#059669]" />
                   <div className="text-xs leading-tight">
-                    <div className="font-semibold text-teal-800">
+                    <div className="font-semibold text-[#047857]">
                       Revisado por: {currentGerencia.managerValidation.validatedBy}
                     </div>
                     <div className="tabular-nums text-[11px] text-slate-600">
@@ -530,7 +545,7 @@ export default function OrgChartModule({
                   </div>
                 </div>
               ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-[#FEF3C7] px-2.5 py-1 text-xs font-semibold text-[#B45309]">
                   <Clock size={12} /> Pendiente firma "Revisado por" (Gerente de Área)
                 </span>
               )}
@@ -538,7 +553,7 @@ export default function OrgChartModule({
               {canSignCurrentOrg && (
                 <button
                   type="button"
-                  className="no-print inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0D9488] px-3 text-xs font-semibold text-white hover:bg-[#0F766E]"
+                  className="no-print inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]"
                   onClick={() => setShowSignModal(true)}
                 >
                   <PenTool size={13} /> Revisar y Firmar
@@ -548,7 +563,7 @@ export default function OrgChartModule({
               {canPublishCurrentOrg && (
                 <button
                   type="button"
-                  className="no-print inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3 text-xs font-semibold text-white hover:bg-[#0B3A63]"
+                  className="no-print inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 text-xs font-semibold text-white transition hover:bg-[#1E3A8A]"
                   onClick={() => onPublishOrgChartVersion(currentGerencia.id)}
                 >
                   <CheckCircle2 size={13} /> Aprobar GH y Publicar Vigente
@@ -564,6 +579,15 @@ export default function OrgChartModule({
             <div className="flex flex-col items-center justify-center gap-2 py-12 text-slate-500">
               <Network size={36} className="text-slate-400" />
               <div className="font-semibold text-slate-800">Sin cargos registrados en esta gerencia</div>
+              {permissions.canManageOrgChart && (
+                <button
+                  type="button"
+                  className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white hover:bg-[#1E3A8A]"
+                  onClick={() => setShowNewPosModal(true)}
+                >
+                  <Plus size={14} /> Registrar primer cargo
+                </button>
+              )}
             </div>
           ) : (
             <div className="org-tree">
@@ -584,29 +608,29 @@ export default function OrgChartModule({
             onClick={(e) => e.stopPropagation()}
             aria-label="Detalle del cargo"
           >
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-6 py-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[#DBEAFE] bg-[#EFF6FF]/50 px-6 py-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="tabular-nums rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-blue-800">
+                  <span className="tabular-nums rounded-full border border-[#DBEAFE] bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-[#1E3A8A]">
                     {selectedPos.code}
                   </span>
-                  <span className="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-700">
+                  <span className="rounded-full border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#6D28D9]">
                     {selectedPos.level}
                   </span>
                   {selectedPos.bandaSG && (
-                    <span className="tabular-nums rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-teal-800">
+                    <span className="tabular-nums rounded-full border border-[#D1FAE5] bg-[#ECFDF5] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#047857]">
                       Banda SG {selectedPos.bandaSG}
                     </span>
                   )}
                 </div>
-                <h2 className="mt-2 text-[17px] font-bold text-slate-900">{selectedPos.title}</h2>
+                <h2 className="mt-2 text-[17px] font-bold text-[#1E3A8A]">{selectedPos.title}</h2>
                 <p className="mt-0.5 text-xs text-slate-600">
                   {selectedPos.department} · {selectedPos.sede}
                 </p>
               </div>
               <button
                 type="button"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-[#DDD6FE] hover:bg-[#F5F3FF] hover:text-[#6D28D9]"
                 onClick={() => setSelectedPositionId(null)}
                 aria-label="Cerrar panel"
               >
@@ -629,7 +653,7 @@ export default function OrgChartModule({
                   onClick={() => setDrawerTab(tabKey)}
                   className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3 py-2.5 text-[13px] transition ${
                     drawerTab === tabKey
-                      ? 'border-[#0F4C81] font-semibold text-[#0F4C81]'
+                      ? 'border-[#6D28D9] font-semibold text-[#6D28D9]'
                       : 'border-transparent font-medium text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -645,14 +669,14 @@ export default function OrgChartModule({
                     <div className="relative flex-1">
                       <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-slate-400" />
                       <input
-                        className="h-8.5 w-full rounded-lg border border-slate-300 pr-3 pl-8 text-[13px] focus:border-[#0F4C81] focus:outline-none"
+                        className="h-8.5 w-full rounded-lg border border-slate-300 pr-3 pl-8 text-[13px] focus:border-[#1D4ED8] focus:outline-none"
                         placeholder="Buscar por nombre, ficha, correo o CI..."
                         value={occSearch}
                         onChange={(e) => setOccSearch(e.target.value)}
                       />
                     </div>
                     <select
-                      className="h-8.5 w-36 rounded-lg border border-slate-300 bg-white px-2 text-xs"
+                      className="h-8.5 w-36 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/60 px-2 text-xs font-medium text-[#6D28D9]"
                       value={occSignedFilter}
                       onChange={(e) => setOccSignedFilter(e.target.value as 'all' | 'signed' | 'unsigned')}
                     >
@@ -663,8 +687,8 @@ export default function OrgChartModule({
                   </div>
 
                   {selectedPosEmployees.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-slate-300 p-7 text-center text-slate-500">
-                      <Users size={28} className="text-slate-400" />
+                    <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-[#DDD6FE] bg-[#F5F3FF]/30 p-7 text-center text-slate-500">
+                      <Users size={28} className="text-[#6D28D9]" />
                       <div className="font-semibold text-slate-900">Cargo vacante o sin coincidencias</div>
                       <p className="text-xs">Presupuesto aprobado: {selectedPos.headcountBudget} plaza(s).</p>
                     </div>
@@ -674,7 +698,7 @@ export default function OrgChartModule({
                       return (
                         <div
                           key={emp.id}
-                          className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3.5"
+                          className="interactive-card flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3.5"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div>
@@ -684,8 +708,8 @@ export default function OrgChartModule({
                             <StatusBadge status={emp.dcSigned ? 'DC Firmada' : 'Pendiente firma'} />
                           </div>
 
-                          <div className="tabular-nums grid grid-cols-2 gap-1.5 rounded-lg bg-slate-50 p-2.5 text-xs">
-                            <div><span className="text-slate-500">Código DC: </span><strong>{selectedPos.code}</strong></div>
+                          <div className="tabular-nums grid grid-cols-2 gap-1.5 rounded-lg bg-[#EFF6FF]/45 p-2.5 text-xs">
+                            <div><span className="text-slate-500">Código DC: </span><strong className="text-[#1E3A8A]">{selectedPos.code}</strong></div>
                             <div><span className="text-slate-500">Nivel: </span><strong>{selectedPos.level}</strong></div>
                             <div><span className="text-slate-500">Ingreso / Antigüedad: </span><strong>{emp.fechaIngreso ?? emp.hireYear} ({seniority} años)</strong></div>
                             <div><span className="text-slate-500">Cédula (CI): </span><strong>{permissions.canViewCI ? emp.ci : 'Protegido RBAC'}</strong></div>
@@ -699,7 +723,9 @@ export default function OrgChartModule({
                             )}
                             <div className="col-span-2">
                               <span className="text-slate-500">Fecha firma DC: </span>
-                              <strong>{emp.dcSigned && emp.dcSignedAt ? new Date(emp.dcSignedAt).toLocaleString('es-VE') : 'Pendiente firma digital'}</strong>
+                              <strong className={emp.dcSigned ? 'text-[#047857]' : 'text-[#B45309]'}>
+                                {emp.dcSigned && emp.dcSignedAt ? new Date(emp.dcSignedAt).toLocaleString('es-VE') : 'Pendiente firma digital'}
+                              </strong>
                             </div>
                           </div>
 
@@ -707,7 +733,7 @@ export default function OrgChartModule({
                             {selectedPosDC ? (
                               <button
                                 type="button"
-                                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3 text-xs font-medium text-white hover:bg-[#0B3A63]"
+                                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 text-xs font-semibold text-white transition hover:bg-[#1E3A8A]"
                                 onClick={() => {
                                   setSelectedPositionId(null);
                                   onOpenDC(selectedPosDC.id);
@@ -719,7 +745,7 @@ export default function OrgChartModule({
                               permissions.canCreateEditDC && (
                                 <button
                                   type="button"
-                                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3 text-xs font-medium text-white hover:bg-[#0B3A63]"
+                                  className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 text-xs font-semibold text-white transition hover:bg-[#5B21B6]"
                                   onClick={() => {
                                     setSelectedPositionId(null);
                                     onCreateDCForPosition(selectedPos);
@@ -742,7 +768,7 @@ export default function OrgChartModule({
                   <div className="flex flex-col gap-3.5">
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="tabular-nums font-bold text-[#001B71]">
+                        <div className="tabular-nums font-bold text-[#1E3A8A]">
                           {selectedPosDC.sgiCode} · {selectedPosDC.version}
                         </div>
                         <div className="text-xs text-slate-500">
@@ -751,12 +777,12 @@ export default function OrgChartModule({
                       </div>
                       <StatusBadge status={selectedPosDC.status} />
                     </div>
-                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5">
-                      <div className="mb-1 text-[11.5px] font-bold uppercase text-[#001B71]">Propósito General</div>
+                    <div className="rounded-lg border border-[#DBEAFE] bg-[#EFF6FF]/50 p-3.5">
+                      <div className="mb-1 text-[11.5px] font-bold uppercase text-[#1E3A8A]">Propósito General</div>
                       <p className="text-[13px] text-slate-800">{selectedPosDC.purpose}</p>
                     </div>
                     <div className="rounded-lg border border-slate-200 bg-white p-3.5">
-                      <div className="mb-2 text-[11.5px] font-bold uppercase text-[#001B71]">
+                      <div className="mb-2 text-[11.5px] font-bold uppercase text-[#1E3A8A]">
                         Finalidades Principales ({selectedPosDC.finalidades.length})
                       </div>
                       <ul className="list-disc space-y-1.5 pl-4 text-xs text-slate-700">
@@ -769,7 +795,7 @@ export default function OrgChartModule({
                     </div>
                     <button
                       type="button"
-                      className="inline-flex h-9 items-center justify-center rounded-lg bg-[#0F4C81] px-4 text-sm font-medium text-white hover:bg-[#0B3A63]"
+                      className="inline-flex h-9 items-center justify-center rounded-lg bg-[#1D4ED8] px-4 text-sm font-semibold text-white transition hover:bg-[#1E3A8A]"
                       onClick={() => {
                         setSelectedPositionId(null);
                         onOpenDC(selectedPosDC.id);
@@ -779,13 +805,13 @@ export default function OrgChartModule({
                     </button>
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-red-200 bg-red-50 p-7 text-center">
-                    <FileText size={30} className="text-red-700" />
-                    <div className="font-bold text-red-800">Cargo pendiente por montar Descripción de Cargo</div>
+                  <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-red-200 bg-[#FEE2E2]/55 p-7 text-center">
+                    <FileText size={30} className="text-[#B91C1C]" />
+                    <div className="font-bold text-[#B91C1C]">Cargo pendiente por montar Descripción de Cargo</div>
                     {permissions.canCreateEditDC && (
                       <button
                         type="button"
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-4 text-xs font-semibold text-white hover:bg-[#0B3A63]"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-4 text-xs font-semibold text-white transition hover:bg-[#5B21B6]"
                         onClick={() => {
                           setSelectedPositionId(null);
                           onCreateDCForPosition(selectedPos);
@@ -799,15 +825,15 @@ export default function OrgChartModule({
 
               {drawerTab === 'dc_editable' && (
                 <div className="flex flex-col gap-4">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                    <div className="text-sm font-semibold text-slate-900">Acceso a DC Editable (E-G-GH-015#1)</div>
+                  <div className="rounded-xl border border-[#DDD6FE] bg-[#F5F3FF]/50 p-4">
+                    <div className="text-sm font-semibold text-[#6D28D9]">Acceso a DC Editable (E-G-GH-015#1)</div>
                     <p className="mt-1 mb-3 text-xs text-slate-600">
                       Abra el editor tipo Word con autoayuda SGI, control de cambios de gerentes y exportación a `.docx` y `.pdf`.
                     </p>
                     {selectedPosDC ? (
                       <button
                         type="button"
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3.5 text-xs font-semibold text-white hover:bg-[#0B3A63]"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1E3A8A]"
                         onClick={() => {
                           setSelectedPositionId(null);
                           onOpenDC(selectedPosDC.id);
@@ -818,13 +844,13 @@ export default function OrgChartModule({
                     ) : permissions.canCreateEditDC ? (
                       <button
                         type="button"
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3.5 text-xs font-semibold text-white hover:bg-[#0B3A63]"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-3.5 text-xs font-semibold text-white transition hover:bg-[#5B21B6]"
                         onClick={() => {
                           setSelectedPositionId(null);
                           onCreateDCForPosition(selectedPos);
                         }}
                       >
-                        <Sparkles size={14} /> Crear DC Oficial
+                        <Sparkles size={14} /> Crear DC Oficial con IA
                       </button>
                     ) : (
                       <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-semibold text-slate-700">Solo lectura</span>
@@ -832,15 +858,15 @@ export default function OrgChartModule({
                   </div>
 
                   {permissions.canViewSalary ? (
-                    <div className="rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="rounded-xl border border-[#D1FAE5] bg-white p-4">
                       <div className="mb-2.5 flex items-center justify-between">
-                        <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-                          <DollarSign size={16} className="text-[#0D9488]" /> Oferta Salarial Asociada
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-[#047857]">
+                          <DollarSign size={16} className="text-[#059669]" /> Oferta Salarial Asociada
                         </div>
                         {permissions.canEditSalary && !editingSalary && (
                           <button
                             type="button"
-                            className="inline-flex h-7 items-center rounded-md border border-slate-300 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            className="inline-flex h-7 items-center rounded-md border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-xs font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]"
                             onClick={() => setEditingSalary({ ...selectedPos.salaryOffer })}
                           >
                             Editar banda
@@ -881,7 +907,7 @@ export default function OrgChartModule({
                           <div className="flex gap-2">
                             <button
                               type="button"
-                              className="inline-flex h-8 items-center rounded-lg bg-[#0F4C81] px-3 text-xs font-semibold text-white"
+                              className="inline-flex h-8 items-center rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]"
                               onClick={() => {
                                 onUpdateSalary(selectedPos.id, editingSalary);
                                 setEditingSalary(null);
@@ -900,7 +926,7 @@ export default function OrgChartModule({
                         </div>
                       ) : (
                         <>
-                          <div className="tabular-nums text-xl font-bold text-emerald-800">
+                          <div className="tabular-nums text-xl font-bold text-[#047857]">
                             {selectedPos.salaryOffer.currency} {selectedPos.salaryOffer.min.toLocaleString()} – {selectedPos.salaryOffer.max.toLocaleString()}
                           </div>
                           <p className="mt-1.5 text-xs text-slate-600">{selectedPos.salaryOffer.packageNotes}</p>
@@ -908,7 +934,7 @@ export default function OrgChartModule({
                       )}
                     </div>
                   ) : (
-                    <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900">
+                    <div className="flex items-start gap-2 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-3.5 py-2.5 text-xs text-[#1E3A8A]">
                       <Lock size={15} className="mt-0.5 shrink-0" />
                       <span>La oferta salarial está protegida y restringida a Planificación/Compensación y Captación.</span>
                     </div>
@@ -918,9 +944,9 @@ export default function OrgChartModule({
 
               {drawerTab === 'historial' && (
                 <div className="flex flex-col gap-3">
-                  <div className="text-sm font-semibold text-slate-900">Versiones anteriores archivadas (Sello OBSOLETO)</div>
+                  <div className="text-sm font-semibold text-[#1E3A8A]">Versiones anteriores archivadas (Sello OBSOLETO)</div>
                   {state.dcHistory.filter((h) => h.positionCode === selectedPos.code).length === 0 ? (
-                    <div className="rounded-lg bg-slate-50 p-4 text-xs text-slate-500">
+                    <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-xs text-slate-500">
                       No hay versiones anteriores archivadas para {selectedPos.code}.
                     </div>
                   ) : (
@@ -929,7 +955,7 @@ export default function OrgChartModule({
                       .map((h) => (
                         <div key={h.id} className="rounded-lg border border-slate-200 p-3">
                           <div className="flex items-center justify-between text-xs font-semibold">
-                            <span className="tabular-nums">{h.sgiCode} · {h.version}</span>
+                            <span className="tabular-nums text-[#1E3A8A]">{h.sgiCode} · {h.version}</span>
                             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">OBSOLETO {h.archivedAt}</span>
                           </div>
                           <p className="mt-1.5 text-xs text-slate-600">{h.changeSummary}</p>
@@ -959,14 +985,14 @@ export default function OrgChartModule({
       {showNewPosModal && (
         <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/45 p-5" role="dialog" aria-modal="true">
           <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+            <div className="flex items-center justify-between border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-6 py-4">
               <div>
-                <h3 className="text-base font-bold text-slate-900">Registrar Nuevo Cargo en Organigrama</h3>
+                <h3 className="text-base font-bold text-[#1E3A8A]">Registrar Nuevo Cargo en Organigrama</h3>
                 <p className="text-xs text-slate-600">Codificación oficial P-G-GH-015 (DC-UNIDAD-AREA-CARGO).</p>
               </div>
               <button
                 type="button"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-100"
                 onClick={() => setShowNewPosModal(false)}
               >
                 <X size={16} />
@@ -977,11 +1003,11 @@ export default function OrgChartModule({
                 <div className="grid grid-cols-[1fr_1.6fr] gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-800">Código Oficial DC</label>
-                    <input className="tabular-nums mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" required placeholder="Ej. DC-GGCR-VAL-ANVA" value={newPosForm.code} onChange={(e) => setNewPosForm({ ...newPosForm, code: e.target.value })} />
+                    <input className="tabular-nums mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none" required placeholder="Ej. DC-GGCR-VAL-ANVA" value={newPosForm.code} onChange={(e) => setNewPosForm({ ...newPosForm, code: e.target.value })} />
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-slate-800">Denominación del Cargo</label>
-                    <input className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" required placeholder="Ej. Analista de Validación" value={newPosForm.title} onChange={(e) => setNewPosForm({ ...newPosForm, title: e.target.value })} />
+                    <input className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none" required placeholder="Ej. Analista de Validación" value={newPosForm.title} onChange={(e) => setNewPosForm({ ...newPosForm, title: e.target.value })} />
                   </div>
                 </div>
                 <div className="grid grid-cols-[1fr_1fr_90px] gap-3">
@@ -1023,7 +1049,7 @@ export default function OrgChartModule({
                 </div>
                 <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-slate-700">
                   <input type="checkbox" checked={newPosForm.isAdvisory} onChange={(e) => setNewPosForm({ ...newPosForm, isAdvisory: e.target.checked })} className="h-4 w-4 rounded border-slate-300" />
-                  Relación de asesoría / Staff (trazo discontinuo según P-G-GH-013 §V.6.2)
+                  Relación de asesoría / Staff (trazo discontinuo violeta según P-G-GH-013 §V.6.2)
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -1038,7 +1064,7 @@ export default function OrgChartModule({
               </div>
               <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 bg-slate-50 px-6 py-3.5">
                 <button type="button" className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700" onClick={() => setShowNewPosModal(false)}>Cancelar</button>
-                <button type="submit" className="inline-flex h-9 items-center rounded-lg bg-[#0F4C81] px-4 text-sm font-semibold text-white hover:bg-[#0B3A63]">Registrar en Organigrama</button>
+                <button type="submit" className="inline-flex h-9 items-center rounded-lg bg-[#1D4ED8] px-4 text-sm font-semibold text-white transition hover:bg-[#1E3A8A]">Registrar en Organigrama</button>
               </div>
             </form>
           </div>

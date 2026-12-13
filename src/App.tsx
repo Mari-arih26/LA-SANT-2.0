@@ -865,12 +865,12 @@ export default function App() {
         badges={navBadges}
       >
         {globalSearchMatches && (
-          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+          <div className="rounded-xl border border-[#DDD6FE] bg-[#F5F3FF] p-4">
             <div className="mb-2.5 flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#001B71]">
+              <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#6D28D9]">
                 <Search size={14} /> Resultados rápidos para "{globalSearch}" ({globalSearchMatches.dcs.length})
               </div>
-              <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-blue-200 bg-white text-slate-600" onClick={() => setGlobalSearch('')}>
+              <button type="button" className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#DDD6FE] bg-white text-slate-600 hover:text-[#6D28D9]" onClick={() => setGlobalSearch('')}>
                 <X size={14} />
               </button>
             </div>
@@ -882,13 +882,13 @@ export default function App() {
                   <button
                     key={dc.id}
                     type="button"
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-800 hover:bg-slate-50"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-white px-3 text-xs font-medium text-slate-800 transition hover:bg-[#F5F3FF]"
                     onClick={() => {
                       setGlobalSearch('');
                       handleOpenDC(dc.id);
                     }}
                   >
-                    <strong className="tabular-nums text-[#001B71]">{dc.sgiCode}</strong> · {dc.title}
+                    <strong className="tabular-nums text-[#1E3A8A]">{dc.sgiCode}</strong> · {dc.title}
                   </button>
                 ))}
               </div>
@@ -980,11 +980,11 @@ export default function App() {
 
       {toast && (
         <div
-          className="no-print fixed right-6 bottom-6 z-80 flex max-w-md items-center gap-2.5 rounded-lg bg-slate-900 px-4 py-3 text-[13.5px] text-white shadow-lg"
+          className="no-print fixed right-6 bottom-6 z-80 flex max-w-md items-center gap-2.5 rounded-lg border border-[#1D4ED8]/40 bg-[#1E3A8A] px-4 py-3 text-[13.5px] text-white shadow-lg"
           role="status"
           aria-live="polite"
         >
-          <CheckCircle2 size={17} className="shrink-0 text-[#78BE20]" />
+          <CheckCircle2 size={17} className="shrink-0 text-[#10B981]" />
           <span>{toast}</span>
         </div>
       )}

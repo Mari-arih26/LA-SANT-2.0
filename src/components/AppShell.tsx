@@ -135,6 +135,7 @@ export default function AppShell({
                     const Icon = item.icon;
                     const count = badges[item.id] ?? 0;
                     const active = activeRoute === item.id;
+                    const isDynamicModule = item.id === 'sincronizacion-ia' || item.id === 'accesos-temporales';
                     return (
                       <button
                         key={item.id}
@@ -145,16 +146,33 @@ export default function AppShell({
                           collapsed ? 'justify-center px-0' : ''
                         } ${
                           active
-                            ? 'border-blue-200 bg-blue-50 font-semibold text-[#0F4C81]'
+                            ? isDynamicModule
+                              ? 'border-[#DDD6FE] bg-[#F5F3FF] font-semibold text-[#6D28D9]'
+                              : 'border-[#DBEAFE] bg-[#EFF6FF] font-semibold text-[#1E3A8A]'
                             : 'border-transparent font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
                         }`}
                       >
-                        <Icon size={16} className="shrink-0" />
+                        <Icon
+                          size={16}
+                          className={`shrink-0 ${
+                            active
+                              ? isDynamicModule
+                                ? 'text-[#6D28D9]'
+                                : 'text-[#1D4ED8]'
+                              : ''
+                          }`}
+                        />
                         {!collapsed && <span className="truncate">{item.label}</span>}
                         {!collapsed && count > 0 && (
                           <span
                             className={`tabular-nums ml-auto rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                              active ? 'bg-[#0F4C81] text-white' : 'bg-slate-100 text-slate-600'
+                              active
+                                ? isDynamicModule
+                                  ? 'bg-[#6D28D9] text-white'
+                                  : 'bg-[#1D4ED8] text-white'
+                                : isDynamicModule
+                                  ? 'bg-[#EDE9FE] text-[#6D28D9]'
+                                  : 'bg-slate-100 text-slate-600'
                             }`}
                           >
                             {count}
@@ -169,20 +187,20 @@ export default function AppShell({
 
           <div className="flex flex-col gap-2 border-t border-slate-200 p-3">
             {!collapsed && (
-              <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11.5px] text-slate-600">
-                <Database size={14} className={isFirebaseConfigured ? 'text-[#0D9488]' : 'text-[#0F4C81]'} />
+              <div className="flex items-center gap-2 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF]/60 px-2.5 py-2 text-[11.5px] text-slate-600">
+                <Database size={14} className={isFirebaseConfigured ? 'text-[#059669]' : 'text-[#1D4ED8]'} />
                 <div>
-                  <div className="font-semibold text-slate-900">
+                  <div className="font-semibold text-[#1E3A8A]">
                     {isFirebaseConfigured ? 'Firebase Conectado' : 'Modo Demo Local'}
                   </div>
-                  <div className="text-[11px]">Caracas, VE · SGI v2.4</div>
+                  <div className="text-[11px]">Caracas, VE · SGI v2.5</div>
                 </div>
               </div>
             )}
             <button
               type="button"
               onClick={onLogout}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-red-800 hover:bg-red-50 ${
+              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium text-[#B91C1C] transition hover:bg-[#FEE2E2]/60 ${
                 collapsed ? 'justify-center px-0' : ''
               }`}
               title="Cerrar sesión"
@@ -212,7 +230,7 @@ export default function AppShell({
                   value={globalSearch}
                   onChange={(e) => onGlobalSearchChange(e.target.value)}
                   aria-label="Buscador global"
-                  className="h-9.5 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pr-3 pl-9 text-[13.5px] text-slate-900 transition focus:border-[#0F4C81] focus:bg-white focus:outline-none"
+                  className="h-9.5 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] pr-3 pl-9 text-[13.5px] text-slate-900 transition focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
                 />
               </div>
             )}
@@ -225,7 +243,7 @@ export default function AppShell({
 
             {user.role === ROLES.AUDITOR_SGC && (
               <span
-                className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-semibold text-amber-800"
+                className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-[#FEF3C7] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#B45309]"
                 title="Las descargas y ediciones están bloqueadas por política SGC"
               >
                 <Lock size={11} /> Solo lectura · Sin descargas
@@ -236,7 +254,7 @@ export default function AppShell({
               <div className="relative">
                 <button
                   type="button"
-                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                  className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:border-[#DDD6FE] hover:bg-[#F5F3FF] hover:text-[#6D28D9]"
                   onClick={() => {
                     setShowNotif((prev) => !prev);
                     setShowProfile(false);
@@ -245,17 +263,17 @@ export default function AppShell({
                 >
                   <Bell size={16} />
                   {notifications.length > 0 && (
-                    <span className="tabular-nums absolute -top-1 -right-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white">
+                    <span className="tabular-nums absolute -top-1 -right-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#6D28D9] px-1 text-[10px] font-bold text-white">
                       {notifications.length}
                     </span>
                   )}
                 </button>
 
                 {showNotif && (
-                  <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-85 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
-                    <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 text-[13.5px] font-semibold">
+                  <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-85 overflow-hidden rounded-xl border border-[#DDD6FE] bg-white shadow-lg">
+                    <div className="flex items-center justify-between border-b border-[#DDD6FE] bg-[#F5F3FF]/70 px-4 py-3 text-[13.5px] font-semibold text-[#6D28D9]">
                       <span>Alertas de Gestión Humana</span>
-                      <span className="tabular-nums rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                      <span className="tabular-nums rounded-full bg-[#EDE9FE] px-2 py-0.5 text-xs text-[#6D28D9]">
                         {notifications.length}
                       </span>
                     </div>
@@ -271,7 +289,7 @@ export default function AppShell({
                               setShowNotif(false);
                               onNotificationClick(n);
                             }}
-                            className="flex w-full flex-col gap-0.5 bg-white px-4 py-3 text-left hover:bg-slate-50"
+                            className="flex w-full flex-col gap-0.5 bg-white px-4 py-3 text-left transition hover:bg-[#F5F3FF]/50"
                           >
                             <span className="text-xs font-semibold text-slate-900">{n.title}</span>
                             <span className="text-xs text-slate-600">{n.description}</span>
@@ -291,9 +309,9 @@ export default function AppShell({
                   setShowProfile((prev) => !prev);
                   setShowNotif(false);
                 }}
-                className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 hover:bg-slate-50"
+                className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 transition hover:border-[#DBEAFE] hover:bg-[#EFF6FF]/40"
               >
-                <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#0F4C81] text-[11.5px] font-bold text-white">
+                <div className="flex h-7 w-7 items-center justify-center rounded-md bg-[#1E3A8A] text-[11.5px] font-bold text-white">
                   {initials}
                 </div>
                 <div className="text-left leading-tight">
@@ -308,14 +326,14 @@ export default function AppShell({
                     <div className="text-[13.5px] font-semibold text-slate-900">{user.displayName}</div>
                     <div className="mt-0.5 text-xs text-slate-600">{user.title}</div>
                     <div className="mt-1 text-[11.5px] text-slate-500">{user.email}</div>
-                    <div className="mt-2 flex items-center gap-1.5 text-[11.5px] font-medium text-emerald-700">
+                    <div className="mt-2 flex items-center gap-1.5 text-[11.5px] font-medium text-[#047857]">
                       <CheckCircle2 size={13} /> Correo corporativo verificado
                     </div>
                   </div>
                   <div className="p-2.5">
                     <button
                       type="button"
-                      className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-red-200 bg-white text-xs font-semibold text-red-800 hover:bg-red-50"
+                      className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-lg border border-red-200 bg-white text-xs font-semibold text-[#B91C1C] transition hover:bg-[#FEE2E2]/60"
                       onClick={onLogout}
                     >
                       <LogOut size={14} /> Cerrar sesión segura

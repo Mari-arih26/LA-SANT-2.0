@@ -74,7 +74,7 @@ export default function SignatureModal({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const { x, y } = getCoords(e);
-    ctx.strokeStyle = '#001B71';
+    ctx.strokeStyle = '#1E3A8A';
     ctx.lineWidth = 2.6;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -107,7 +107,7 @@ export default function SignatureModal({
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, c.width, c.height);
-    ctx.fillStyle = '#001B71';
+    ctx.fillStyle = '#1E3A8A';
     ctx.font = 'italic 34px Georgia, "Times New Roman", serif';
     ctx.fillText(typedSignature || signerName, 26, 86);
     ctx.strokeStyle = '#CBD5E1';
@@ -149,16 +149,16 @@ export default function SignatureModal({
       aria-labelledby="sig-modal-title"
     >
       <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+        <div className="flex items-center justify-between gap-3 border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-6 py-4">
           <div>
-            <h3 id="sig-modal-title" className="flex items-center gap-2 text-base font-bold text-slate-900">
-              <PenTool size={18} className="text-[#0F4C81]" /> {title}
+            <h3 id="sig-modal-title" className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
+              <PenTool size={18} className="text-[#1D4ED8]" /> {title}
             </h3>
             {subtitle && <p className="mt-0.5 text-xs text-slate-600">{subtitle}</p>}
           </div>
           <button
             type="button"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900"
             onClick={onClose}
             aria-label="Cerrar modal de firma"
           >
@@ -167,7 +167,7 @@ export default function SignatureModal({
         </div>
 
         <div className="flex flex-col gap-4 overflow-y-auto px-6 py-5">
-          <div className="flex items-start gap-2.5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-[13px] text-blue-900">
+          <div className="flex items-start gap-2.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-4 py-3 text-[13px] text-[#6D28D9]">
             <ShieldCheck size={18} className="mt-0.5 shrink-0" />
             <div>
               <strong>Firmante autenticado:</strong> {signerName} ({signerRole}). Se registrará fecha, hora exacta y sello criptográfico SGI inmutable.
@@ -177,10 +177,10 @@ export default function SignatureModal({
           <div className="flex gap-2">
             <button
               type="button"
-              className={`inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium transition ${
+              className={`inline-flex h-8 items-center rounded-lg px-3 text-xs font-semibold transition ${
                 mode === 'draw'
-                  ? 'bg-[#0F4C81] text-white'
-                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'bg-[#6D28D9] text-white'
+                  : 'border border-[#DDD6FE] bg-[#F5F3FF]/50 text-[#6D28D9] hover:bg-[#EDE9FE]'
               }`}
               onClick={() => setMode('draw')}
             >
@@ -188,10 +188,10 @@ export default function SignatureModal({
             </button>
             <button
               type="button"
-              className={`inline-flex h-8 items-center rounded-lg px-3 text-xs font-medium transition ${
+              className={`inline-flex h-8 items-center rounded-lg px-3 text-xs font-semibold transition ${
                 mode === 'typed'
-                  ? 'bg-[#0F4C81] text-white'
-                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'bg-[#6D28D9] text-white'
+                  : 'border border-[#DDD6FE] bg-[#F5F3FF]/50 text-[#6D28D9] hover:bg-[#EDE9FE]'
               }`}
               onClick={() => setMode('typed')}
             >
@@ -232,12 +232,12 @@ export default function SignatureModal({
               </label>
               <input
                 id="typed-sig-input"
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#0F4C81] focus:outline-none"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
                 value={typedSignature}
                 onChange={(e) => setTypedSignature(e.target.value)}
               />
               <div
-                className="rounded-lg border border-slate-300 bg-slate-50 px-5 py-4 text-[28px] italic text-[#001B71]"
+                className="rounded-lg border border-[#DBEAFE] bg-[#EFF6FF]/40 px-5 py-4 text-[28px] italic text-[#1E3A8A]"
                 style={{ fontFamily: 'Georgia, serif' }}
               >
                 {typedSignature || signerName}
@@ -250,7 +250,7 @@ export default function SignatureModal({
               type="checkbox"
               checked={accepted}
               onChange={(e) => setAccepted(e.target.checked)}
-              className="mt-1 h-4 w-4 rounded border-slate-300 text-[#0F4C81]"
+              className="mt-1 h-4 w-4 rounded border-slate-300 text-[#1D4ED8]"
             />
             <span>{attestationText}</span>
           </label>
@@ -266,7 +266,7 @@ export default function SignatureModal({
           </button>
           <button
             type="button"
-            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#0D9488] px-4 text-sm font-medium text-white hover:bg-[#0F766E] disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-[#059669] px-4 text-sm font-semibold text-white transition hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-50"
             disabled={!canSubmit || submitting}
             onClick={handleConfirm}
           >

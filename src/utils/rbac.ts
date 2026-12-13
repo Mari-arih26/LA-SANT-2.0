@@ -25,7 +25,7 @@ export const ROLE_META: Record<RoleId, RoleMetadata> = {
     id: 'admin_planificacion',
     label: 'Administrador — Planificación, Compensación y Nómina',
     shortLabel: 'Admin. Planificación',
-    badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
+    badgeClass: 'bg-[#EFF6FF] text-[#1E3A8A] border-[#DBEAFE]',
     description:
       'Control integral de organigramas (P-G-GH-013), Descripciones de Cargo (E-G-GH-015#1), ofertas salariales, accesos temporales, sincronización IA y auditoría.',
     defaultRoute: 'dashboard',
@@ -34,7 +34,7 @@ export const ROLE_META: Record<RoleId, RoleMetadata> = {
     id: 'admin_captacion',
     label: 'Administrador — Captación',
     shortLabel: 'Admin. Captación',
-    badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
+    badgeClass: 'bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]',
     description:
       'Consulta de solo lectura de DC vigentes, estatus de DC en trámite y oferta salarial aprobada para convocatorias y flyers de reclutamiento.',
     defaultRoute: 'captacion',
@@ -43,7 +43,7 @@ export const ROLE_META: Record<RoleId, RoleMetadata> = {
     id: 'gerente_area',
     label: 'Gerente de Área',
     shortLabel: 'Gerente de Área',
-    badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+    badgeClass: 'bg-[#ECFDF5] text-[#047857] border-[#D1FAE5]',
     description:
       'Visualización y firma de revisión/validación del organigrama de su gerencia, y revisión/edición de DC bajo permiso temporal vigente.',
     defaultRoute: 'organigrama',
@@ -52,7 +52,7 @@ export const ROLE_META: Record<RoleId, RoleMetadata> = {
     id: 'colaborador',
     label: 'Colaborador (Acceso Temporal de Firma)',
     shortLabel: 'Colaborador',
-    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    badgeClass: 'bg-[#FEF3C7] text-[#B45309] border-amber-200',
     description:
       'Acceso restringido únicamente a su Descripción de Cargo asignada para lectura y registro de firma digital en el recuadro "Ocupante".',
     defaultRoute: 'mi-dc',

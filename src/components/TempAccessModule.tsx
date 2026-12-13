@@ -110,16 +110,16 @@ export default function TempAccessModule({
   return (
     <div className="flex flex-col gap-6">
       <div>
-        <h1 className="text-[22px] font-bold tracking-tight text-slate-900">Gestión de Accesos Temporales (RBAC)</h1>
+        <h1 className="text-[22px] font-bold tracking-tight text-[#1E3A8A]">Gestión de Accesos Temporales (RBAC)</h1>
         <p className="mt-1 text-[13.5px] text-slate-600">
           Otorgue, configure duración, monitoree o revoque permisos temporales para edición de DC por Gerentes de Área y firmas digitales de Colaboradores.
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-        <div className="border-b border-slate-200 px-5 py-4">
-          <h2 className="flex items-center gap-2 text-[15px] font-semibold text-slate-900">
-            <KeyRound size={16} className="text-[#0F4C81]" /> Habilitar Nuevo Acceso Temporal
+      <div className="overflow-hidden rounded-xl border border-[#DDD6FE] bg-white shadow-2xs">
+        <div className="border-b border-[#DDD6FE] bg-[#F5F3FF]/60 px-5 py-4">
+          <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#6D28D9]">
+            <KeyRound size={16} /> Habilitar Nuevo Acceso Temporal
           </h2>
           <p className="text-xs text-slate-600">El permiso expira automáticamente al cumplirse el plazo configurado y queda registrado en auditoría.</p>
         </div>
@@ -127,8 +127,10 @@ export default function TempAccessModule({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className={`inline-flex h-8 items-center rounded-lg px-3 text-xs font-semibold ${
-                grantType === 'gerente_dc_edit' ? 'bg-[#0F4C81] text-white' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              className={`inline-flex h-8 items-center rounded-lg px-3 text-xs font-semibold transition ${
+                grantType === 'gerente_dc_edit'
+                  ? 'bg-[#6D28D9] text-white'
+                  : 'border border-[#DDD6FE] bg-[#F5F3FF]/50 text-[#6D28D9] hover:bg-[#EDE9FE]'
               }`}
               onClick={() => { setGrantType('gerente_dc_edit'); setSelectedTargetEmail(''); }}
             >
@@ -136,8 +138,10 @@ export default function TempAccessModule({
             </button>
             <button
               type="button"
-              className={`inline-flex h-8 items-center rounded-lg px-3 text-xs font-semibold ${
-                grantType === 'colaborador_dc_sign' ? 'bg-[#0F4C81] text-white' : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+              className={`inline-flex h-8 items-center rounded-lg px-3 text-xs font-semibold transition ${
+                grantType === 'colaborador_dc_sign'
+                  ? 'bg-[#6D28D9] text-white'
+                  : 'border border-[#DDD6FE] bg-[#F5F3FF]/50 text-[#6D28D9] hover:bg-[#EDE9FE]'
               }`}
               onClick={() => { setGrantType('colaborador_dc_sign'); setSelectedTargetEmail(''); }}
             >
@@ -151,7 +155,7 @@ export default function TempAccessModule({
                 {grantType === 'gerente_dc_edit' ? 'Gerente de Área' : 'Colaborador'}
               </label>
               <select
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
                 value={selectedTargetEmail}
                 onChange={(e) => {
                   setSelectedTargetEmail(e.target.value);
@@ -170,7 +174,7 @@ export default function TempAccessModule({
             </div>
             <div>
               <label className="text-xs font-semibold text-slate-800">Descripción de Cargo (DC)</label>
-              <select className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" value={selectedDcId} onChange={(e) => setSelectedDcId(e.target.value)} required>
+              <select className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none" value={selectedDcId} onChange={(e) => setSelectedDcId(e.target.value)} required>
                 {state.jobDescriptions.map((dc) => (
                   <option key={dc.id} value={dc.id}>{dc.sgiCode} — {dc.title} ({dc.version})</option>
                 ))}
@@ -178,7 +182,7 @@ export default function TempAccessModule({
             </div>
             <div>
               <label className="text-xs font-semibold text-slate-800">Duración / Vigencia</label>
-              <select className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" value={durationHours} onChange={(e) => setDurationHours(Number(e.target.value))}>
+              <select className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none" value={durationHours} onChange={(e) => setDurationHours(Number(e.target.value))}>
                 <option value={12}>12 horas</option>
                 <option value={24}>24 horas (1 día)</option>
                 <option value={48}>48 horas (2 días)</option>
@@ -191,9 +195,9 @@ export default function TempAccessModule({
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-[260px] flex-1">
               <label className="text-xs font-semibold text-slate-800">Motivo / Instrucción para el usuario</label>
-              <input className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder="Ej. Validar actualizaciones técnicas de laboratorio antes de emitir versión vigente" value={reason} onChange={(e) => setReason(e.target.value)} />
+              <input className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none" placeholder="Ej. Validar actualizaciones técnicas de laboratorio antes de emitir versión vigente" value={reason} onChange={(e) => setReason(e.target.value)} />
             </div>
-            <button type="submit" className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-4 text-sm font-semibold text-white hover:bg-[#0B3A63]">
+            <button type="submit" className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-4 text-sm font-semibold text-white transition hover:bg-[#5B21B6]">
               <Plus size={15} /> Otorgar Acceso Temporal
             </button>
           </div>
@@ -201,12 +205,12 @@ export default function TempAccessModule({
       </div>
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-5 py-4">
           <div>
-            <h2 className="text-[15px] font-semibold text-slate-900">Monitoreo de Ventanas de Acceso</h2>
+            <h2 className="text-[15px] font-semibold text-[#1E3A8A]">Monitoreo de Ventanas de Acceso</h2>
             <p className="text-xs text-slate-600">Control en tiempo real de permisos activos, vencidos y revocados</p>
           </div>
-          <span className="tabular-nums inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
+          <span className="tabular-nums inline-flex items-center gap-1.5 rounded-full border border-[#D1FAE5] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857]">
             <ShieldCheck size={12} /> {state.temporaryAccess.filter((g) => isGrantActive(g)).length} activos
           </span>
         </div>
@@ -226,11 +230,11 @@ export default function TempAccessModule({
                 const active = isGrantActive(grant);
                 const statusLabel = !grant.active ? 'Revocado' : active ? 'Activo' : 'Acceso vencido';
                 return (
-                  <tr key={grant.id} className="hover:bg-slate-50/70">
+                  <tr key={grant.id} className="transition hover:bg-[#F5F3FF]/35">
                     <td className="px-4 py-3.5">
                       <div className="font-semibold text-slate-900">{grant.targetName}</div>
                       <div className="text-xs text-slate-500">
-                        {grant.targetEmail} · <strong>{grant.type === 'gerente_dc_edit' ? 'Edición Gerente' : 'Firma Colaborador'}</strong>
+                        {grant.targetEmail} · <strong className="text-[#6D28D9]">{grant.type === 'gerente_dc_edit' ? 'Edición Gerente' : 'Firma Colaborador'}</strong>
                       </div>
                     </td>
                     <td className="px-4 py-3.5">
@@ -238,10 +242,10 @@ export default function TempAccessModule({
                       <div className="text-xs text-slate-500">{grant.reason}</div>
                     </td>
                     <td className="tabular-nums px-4 py-3.5 text-xs">
-                      <div className="font-semibold text-[#001B71]">{grant.accessToken}</div>
+                      <div className="font-semibold text-[#1E3A8A]">{grant.accessToken}</div>
                       <div className="text-slate-600">Expira: {new Date(grant.expiresAt).toLocaleString('es-VE')}</div>
                       {active && (
-                        <div className="mt-0.5 inline-flex items-center gap-1 font-semibold text-[#0D9488]">
+                        <div className="mt-0.5 inline-flex items-center gap-1 font-semibold text-[#047857]">
                           <Clock size={11} /> {formatRemainingTime(grant.expiresAt)}
                         </div>
                       )}
@@ -249,15 +253,15 @@ export default function TempAccessModule({
                     <td className="px-4 py-3.5"><StatusBadge status={statusLabel} /></td>
                     <td className="px-4 py-3.5">
                       <div className="flex flex-wrap gap-1.5">
-                        <button type="button" className="inline-flex h-8 items-center rounded-lg border border-slate-300 bg-white px-2.5 text-slate-700 hover:bg-slate-50" onClick={() => copyTokenInfo(grant)} title="Copiar token">
-                          {copiedId === grant.id ? <Check size={13} className="text-[#0D9488]" /> : <Copy size={13} />}
+                        <button type="button" className="inline-flex h-8 items-center rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-[#6D28D9] transition hover:bg-[#EDE9FE]" onClick={() => copyTokenInfo(grant)} title="Copiar token">
+                          {copiedId === grant.id ? <Check size={13} className="text-[#059669]" /> : <Copy size={13} />}
                         </button>
                         {active && (
                           <>
-                            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50" onClick={() => onExtendAccess(grant.id, 48)}>
+                            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-2.5 text-xs font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE]" onClick={() => onExtendAccess(grant.id, 48)}>
                               <RefreshCw size={12} /> +48h
                             </button>
-                            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-xs font-medium text-red-800 hover:bg-red-50" onClick={() => onRevokeAccess(grant.id)}>
+                            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-xs font-semibold text-[#B91C1C] transition hover:bg-[#FEE2E2]/60" onClick={() => onRevokeAccess(grant.id)}>
                               <XCircle size={12} /> Revocar
                             </button>
                           </>

@@ -124,7 +124,7 @@ export default function RepositoriesModule({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
+          <h1 className="text-[22px] font-bold tracking-tight text-[#1E3A8A]">
             Repositorios Históricos Controlados (Sello OBSOLETO)
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-600">
@@ -132,7 +132,7 @@ export default function RepositoriesModule({
           </p>
         </div>
         {!permissions.canDownloadFiles && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-[#FEF3C7] px-3 py-1 text-xs font-semibold text-[#B45309]">
             <Lock size={12} /> Solo consulta y vista previa (descarga restringida)
           </span>
         )}
@@ -144,8 +144,8 @@ export default function RepositoriesModule({
             <button
               type="button"
               onClick={() => setTab('org')}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[13.5px] ${
-                tab === 'org' ? 'border-[#0F4C81] font-semibold text-[#0F4C81]' : 'border-transparent font-medium text-slate-600'
+              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[13.5px] transition ${
+                tab === 'org' ? 'border-[#1D4ED8] font-semibold text-[#1E3A8A]' : 'border-transparent font-medium text-slate-600 hover:text-slate-900'
               }`}
             >
               <Network size={15} /> Organigramas Anteriores ({filteredOrgHist.length})
@@ -153,8 +153,8 @@ export default function RepositoriesModule({
             <button
               type="button"
               onClick={() => setTab('dc')}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[13.5px] ${
-                tab === 'dc' ? 'border-[#0F4C81] font-semibold text-[#0F4C81]' : 'border-transparent font-medium text-slate-600'
+              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-[13.5px] transition ${
+                tab === 'dc' ? 'border-[#6D28D9] font-semibold text-[#6D28D9]' : 'border-transparent font-medium text-slate-600 hover:text-slate-900'
               }`}
             >
               <FileText size={15} /> Descripciones de Cargo Anteriores ({filteredDcHist.length})
@@ -164,7 +164,7 @@ export default function RepositoriesModule({
           <div className="relative mb-2.5 w-80">
             <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-slate-400" />
             <input
-              className="h-8.5 w-full rounded-lg border border-slate-300 pr-3 pl-8 text-[13px] focus:border-[#0F4C81] focus:outline-none"
+              className="h-8.5 w-full rounded-lg border border-slate-300 pr-3 pl-8 text-[13px] focus:border-[#1D4ED8] focus:outline-none"
               placeholder="Buscar por palabra clave, código o versión..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -176,7 +176,7 @@ export default function RepositoriesModule({
           {tab === 'org' ? (
             <table className="w-full border-collapse text-[13.5px]">
               <thead>
-                <tr className="border-b border-slate-200 bg-[#F8FAFC] text-left text-[11.5px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#DBEAFE] bg-[#EFF6FF]/65 text-left text-[11.5px] font-semibold uppercase tracking-wider text-[#1E3A8A]">
                   <th className="px-4 py-3">Gerencia y Código</th>
                   <th className="px-4 py-3">Versión</th>
                   <th className="px-4 py-3">Creación / Archivo</th>
@@ -190,7 +190,7 @@ export default function RepositoriesModule({
                   <tr><td colSpan={6} className="py-10 text-center text-slate-500"><Archive size={28} className="mx-auto mb-2 text-slate-400" />Sin versiones anteriores encontradas.</td></tr>
                 ) : (
                   filteredOrgHist.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
+                    <tr key={item.id} className="transition hover:bg-[#EFF6FF]/35">
                       <td className="px-4 py-3.5">
                         <div className="font-semibold text-slate-900">{item.gerenciaName}</div>
                         <div className="tabular-nums text-xs text-slate-500">
@@ -206,11 +206,11 @@ export default function RepositoriesModule({
                       <td className="max-w-72 px-4 py-3.5 text-xs text-slate-600">{item.summary}</td>
                       <td className="px-4 py-3.5">
                         <div className="flex gap-1.5">
-                          <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50" onClick={() => setPreviewItem({ kind: 'org', data: item })}>
+                          <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-xs font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]" onClick={() => setPreviewItem({ kind: 'org', data: item })}>
                             <Eye size={13} /> Vista previa
                           </button>
                           {permissions.canDownloadFiles && (
-                            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#0F4C81] px-2.5 text-xs font-medium text-white hover:bg-[#0B3A63]" onClick={() => handleDownloadOrgHist(item)}>
+                            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#1D4ED8] px-2.5 text-xs font-semibold text-white transition hover:bg-[#1E3A8A]" onClick={() => handleDownloadOrgHist(item)}>
                               <Download size={13} /> PDF
                             </button>
                           )}
@@ -224,7 +224,7 @@ export default function RepositoriesModule({
           ) : (
             <table className="w-full border-collapse text-[13.5px]">
               <thead>
-                <tr className="border-b border-slate-200 bg-[#F8FAFC] text-left text-[11.5px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-[#DBEAFE] bg-[#EFF6FF]/65 text-left text-[11.5px] font-semibold uppercase tracking-wider text-[#1E3A8A]">
                   <th className="px-4 py-3">Código DC y Cargo</th>
                   <th className="px-4 py-3">Versión</th>
                   <th className="px-4 py-3">Creación / Aprobación / Archivo</th>
@@ -238,7 +238,7 @@ export default function RepositoriesModule({
                   <tr><td colSpan={6} className="py-10 text-center text-slate-500"><Archive size={28} className="mx-auto mb-2 text-slate-400" />Sin versiones históricas de DC.</td></tr>
                 ) : (
                   filteredDcHist.map((item) => (
-                    <tr key={item.id} className="hover:bg-slate-50/70">
+                    <tr key={item.id} className="transition hover:bg-[#F5F3FF]/35">
                       <td className="px-4 py-3.5">
                         <div className="font-semibold text-slate-900">{item.title}</div>
                         <div className="tabular-nums text-xs text-slate-500">{item.sgiCode} · {item.gerenciaName}</div>
@@ -253,11 +253,11 @@ export default function RepositoriesModule({
                       <td className="max-w-72 px-4 py-3.5 text-xs text-slate-600">{item.changeSummary}</td>
                       <td className="px-4 py-3.5">
                         <div className="flex gap-1.5">
-                          <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50" onClick={() => setPreviewItem({ kind: 'dc', data: item })}>
+                          <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-xs font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]" onClick={() => setPreviewItem({ kind: 'dc', data: item })}>
                             <Eye size={13} /> Vista previa
                           </button>
                           {permissions.canDownloadFiles && (
-                            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#0F4C81] px-2.5 text-xs font-medium text-white hover:bg-[#0B3A63]" onClick={() => handleDownloadDcHist(item)}>
+                            <button type="button" className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#1D4ED8] px-2.5 text-xs font-semibold text-white transition hover:bg-[#1E3A8A]" onClick={() => handleDownloadDcHist(item)}>
                               <Download size={13} /> PDF
                             </button>
                           )}
@@ -275,9 +275,9 @@ export default function RepositoriesModule({
       {previewItem && (
         <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/45 p-5" onClick={() => setPreviewItem(null)}>
           <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+            <div className="flex items-center justify-between border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-6 py-4">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
+                <h3 className="text-base font-bold text-[#1E3A8A]">
                   Vista Previa [SELLO OBSOLETO] —{' '}
                   {previewItem.kind === 'org'
                     ? `${previewItem.data.gerenciaCode}-${previewItem.data.version}`
@@ -287,19 +287,19 @@ export default function RepositoriesModule({
                   Archivado el {previewItem.data.archivedAt} · Validado por {previewItem.data.validatedBy}
                 </p>
               </div>
-              <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100" onClick={() => setPreviewItem(null)}>
+              <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-100" onClick={() => setPreviewItem(null)}>
                 <X size={16} />
               </button>
             </div>
             <div className="flex flex-col gap-4 overflow-y-auto px-6 py-5">
               {previewItem.kind === 'org' ? (
                 <>
-                  <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+                  <div className="rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] p-3 text-xs text-[#1E3A8A]">
                     {previewItem.data.summary}
                   </div>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
                     {previewItem.data.nodesSnapshot.map((n, idx) => (
-                      <div key={idx} className={`rounded-lg border border-slate-300 p-3 ${idx === 0 ? 'bg-[#001B71] text-white' : 'bg-slate-50 text-slate-900'}`}>
+                      <div key={idx} className={`rounded-lg border border-slate-300 p-3 ${idx === 0 ? 'bg-[#1E3A8A] text-white' : 'bg-slate-50 text-slate-900'}`}>
                         <div className="tabular-nums text-[11px] opacity-80">{n.code} · {n.level}</div>
                         <div className="mt-1 text-[13px] font-semibold">{n.title}</div>
                         <div className="tabular-nums mt-1.5 text-xs opacity-90">{n.occupants} ocupante(s)</div>
@@ -309,17 +309,17 @@ export default function RepositoriesModule({
                 </>
               ) : (
                 <>
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                  <div className="rounded-lg border border-amber-200 bg-[#FEF3C7] p-3 text-xs text-[#B45309]">
                     <strong>Motivo de reemplazo:</strong> {previewItem.data.changeSummary}
                   </div>
                   <div>
-                    <div className="rounded-md border-l-3 border-[#0F4C81] bg-blue-50 px-3 py-1.5 text-xs font-bold uppercase text-[#001B71]">
+                    <div className="rounded-md border-l-3 border-[#1D4ED8] bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold uppercase text-[#1E3A8A]">
                       Propósito General ({previewItem.data.version})
                     </div>
                     <p className="mt-2 text-[13.5px] text-slate-800">{previewItem.data.purpose}</p>
                   </div>
                   <div>
-                    <div className="rounded-md border-l-3 border-[#0F4C81] bg-blue-50 px-3 py-1.5 text-xs font-bold uppercase text-[#001B71]">
+                    <div className="rounded-md border-l-3 border-[#1D4ED8] bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold uppercase text-[#1E3A8A]">
                       Finalidades Archivadas
                     </div>
                     <div className="mt-2 overflow-x-auto rounded-lg border border-slate-300">

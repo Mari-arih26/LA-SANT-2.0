@@ -68,12 +68,12 @@ export default function CaptacionPortal({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-slate-900">Portal de Captación y Selección</h1>
+          <h1 className="text-[22px] font-bold tracking-tight text-[#1E3A8A]">Portal de Captación y Selección</h1>
           <p className="mt-1 text-[13.5px] text-slate-600">
             Consulta autorizada de solo lectura de Descripciones de Cargo vigentes, estatus de DC en trámite y oferta salarial aprobada para flyers y convocatorias.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-800">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DDD6FE] bg-[#F5F3FF] px-3 py-1 text-xs font-semibold text-[#6D28D9]">
           <Lock size={12} /> Solo lectura · Datos confidenciales de nómina/CI protegidos
         </span>
       </div>
@@ -82,14 +82,14 @@ export default function CaptacionPortal({
         <div className="relative min-w-[240px] flex-1">
           <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
           <input
-            className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-[#0F4C81] focus:outline-none"
+            className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-[#1D4ED8] focus:outline-none"
             placeholder="Buscar cargo, código o gerencia..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
         <select
-          className="w-64 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#0F4C81] focus:outline-none"
+          className="w-64 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
           value={filterGerencia}
           onChange={(e) => setFilterGerencia(e.target.value)}
         >
@@ -98,14 +98,20 @@ export default function CaptacionPortal({
             <option key={g.id} value={g.id}>{g.name}</option>
           ))}
         </select>
-        <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-slate-700">
+        <label
+          className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-[13px] font-medium transition ${
+            filterOnlyVacant
+              ? 'border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9]'
+              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
           <input
             type="checkbox"
             checked={filterOnlyVacant}
             onChange={(e) => setFilterOnlyVacant(e.target.checked)}
             className="h-4 w-4 rounded border-slate-300"
           />
-          Mostrar solo cargos con vacantes abiertas
+          Solo vacantes abiertas
         </label>
       </div>
 
@@ -113,7 +119,7 @@ export default function CaptacionPortal({
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[13.5px]">
             <thead>
-              <tr className="border-b border-slate-200 bg-[#F8FAFC] text-left text-[11.5px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr className="border-b border-[#DBEAFE] bg-[#EFF6FF]/65 text-left text-[11.5px] font-semibold uppercase tracking-wider text-[#1E3A8A]">
                 <th className="px-4 py-3">Cargo y Sede</th>
                 <th className="px-4 py-3">Vacantes</th>
                 <th className="px-4 py-3">Estatus DC</th>
@@ -122,74 +128,94 @@ export default function CaptacionPortal({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {rows.map(({ pos, ger, dc, openSlots }) => {
-                const isVigente = dc?.status === DC_STATUSES.VIGENTE;
-                return (
-                  <tr key={pos.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3.5">
-                      <div className="font-semibold text-slate-900">
-                        <span className="tabular-nums text-[#001B71]">{pos.code}</span> · {pos.title}
-                      </div>
-                      <div className="mt-0.5 text-xs text-slate-500">
-                        {ger?.name} · {pos.level} · {pos.sede}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      {openSlots > 0 ? (
-                        <span className="tabular-nums inline-flex items-center gap-1 rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800">
-                          <Briefcase size={11} /> {openSlots} vacante{openSlots > 1 ? 's' : ''}
-                        </span>
-                      ) : (
-                        <span className="rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                          Cubierto
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      {dc ? <StatusBadge status={dc.status} /> : <StatusBadge status="Sin DC montada" />}
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <div className="tabular-nums flex items-center gap-1 font-bold text-emerald-800">
-                        <DollarSign size={14} />
-                        {pos.salaryOffer.currency} {pos.salaryOffer.min.toLocaleString()} – {pos.salaryOffer.max.toLocaleString()}
-                      </div>
-                      <div className="mt-0.5 max-w-[280px] text-[11.5px] text-slate-600">
-                        {pos.salaryOffer.packageNotes}
-                      </div>
-                    </td>
-                    <td className="px-4 py-3.5">
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                          onClick={() => copyFlyerSummary(pos, dc, ger)}
-                        >
-                          {copiedId === pos.id ? <Check size={13} className="text-[#0D9488]" /> : <Copy size={13} />}
-                          {copiedId === pos.id ? 'Copiado' : 'Datos Flyer'}
-                        </button>
-                        {dc && (
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-6 py-10 text-center">
+                    <div className="text-sm font-semibold text-slate-800">No se encontraron cargos con los filtros aplicados</div>
+                    <p className="mt-1 text-xs text-slate-500">Pruebe limpiando la búsqueda o seleccionando todas las gerencias.</p>
+                    <button
+                      type="button"
+                      className="mt-3 inline-flex h-8 items-center rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3.5 text-xs font-semibold text-[#6D28D9] hover:bg-[#EDE9FE]"
+                      onClick={() => {
+                        setSearch('');
+                        setFilterGerencia('all');
+                        setFilterOnlyVacant(false);
+                      }}
+                    >
+                      Restablecer filtros
+                    </button>
+                  </td>
+                </tr>
+              ) : (
+                rows.map(({ pos, ger, dc, openSlots }) => {
+                  const isVigente = dc?.status === DC_STATUSES.VIGENTE;
+                  return (
+                    <tr key={pos.id} className="transition hover:bg-[#EFF6FF]/35">
+                      <td className="px-4 py-3.5">
+                        <div className="font-semibold text-slate-900">
+                          <span className="tabular-nums text-[#1E3A8A]">{pos.code}</span> · {pos.title}
+                        </div>
+                        <div className="mt-0.5 text-xs text-slate-500">
+                          {ger?.name} · {pos.level} · {pos.sede}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        {openSlots > 0 ? (
+                          <span className="tabular-nums inline-flex items-center gap-1 rounded-full border border-red-200 bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-semibold text-[#B91C1C]">
+                            <Briefcase size={11} /> {openSlots} vacante{openSlots > 1 ? 's' : ''}
+                          </span>
+                        ) : (
+                          <span className="rounded-full border border-[#D1FAE5] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857]">
+                            Cubierto
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        {dc ? <StatusBadge status={dc.status} /> : <StatusBadge status="Sin DC montada" />}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="tabular-nums flex items-center gap-1 font-bold text-[#047857]">
+                          <DollarSign size={14} />
+                          {pos.salaryOffer.currency} {pos.salaryOffer.min.toLocaleString()} – {pos.salaryOffer.max.toLocaleString()}
+                        </div>
+                        <div className="mt-0.5 max-w-[280px] text-[11.5px] text-slate-600">
+                          {pos.salaryOffer.packageNotes}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <div className="flex flex-wrap gap-1.5">
                           <button
                             type="button"
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                            onClick={() => onOpenDC(dc.id)}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-xs font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]"
+                            onClick={() => copyFlyerSummary(pos, dc, ger)}
                           >
-                            <FileText size={13} /> Consultar DC
+                            {copiedId === pos.id ? <Check size={13} className="text-[#059669]" /> : <Copy size={13} />}
+                            {copiedId === pos.id ? 'Copiado' : 'Datos Flyer'}
                           </button>
-                        )}
-                        {dc && isVigente && (
-                          <button
-                            type="button"
-                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-2.5 text-xs font-medium text-white hover:bg-[#0B3A63]"
-                            onClick={() => exportDCToPdf(dc, permissions)}
-                          >
-                            <Download size={13} /> PDF
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                          {dc && (
+                            <button
+                              type="button"
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-2.5 text-xs font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
+                              onClick={() => onOpenDC(dc.id)}
+                            >
+                              <FileText size={13} /> Consultar DC
+                            </button>
+                          )}
+                          {dc && isVigente && (
+                            <button
+                              type="button"
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-2.5 text-xs font-semibold text-white transition hover:bg-[#1E3A8A]"
+                              onClick={() => exportDCToPdf(dc, permissions)}
+                            >
+                              <Download size={13} /> PDF
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

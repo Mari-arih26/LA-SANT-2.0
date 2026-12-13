@@ -577,9 +577,9 @@ const PALETTE_THEMES: Record<
   OrgPalette,
   { header: string; accent: string; nodeBorder: string; topFill: string; topText: string; bg: string }
 > = {
-  institucional: { header: '#001B71', accent: '#78BE20', nodeBorder: '#CBD5E1', topFill: '#001B71', topText: '#FFFFFF', bg: '#F8FAFC' },
-  clinico: { header: '#0D9488', accent: '#001B71', nodeBorder: '#99F6E4', topFill: '#0D9488', topText: '#FFFFFF', bg: '#F0FDFA' },
-  ejecutivo: { header: '#1E293B', accent: '#0F4C81', nodeBorder: '#CBD5E1', topFill: '#1E293B', topText: '#FFFFFF', bg: '#F8FAFC' },
+  institucional: { header: '#1E3A8A', accent: '#059669', nodeBorder: '#CBD5E1', topFill: '#1E3A8A', topText: '#FFFFFF', bg: '#F8FAFC' },
+  clinico: { header: '#047857', accent: '#1D4ED8', nodeBorder: '#A7F3D0', topFill: '#047857', topText: '#FFFFFF', bg: '#ECFDF5' },
+  ejecutivo: { header: '#6D28D9', accent: '#1D4ED8', nodeBorder: '#DDD6FE', topFill: '#6D28D9', topText: '#FFFFFF', bg: '#F5F3FF' },
   auditoria: { header: '#334155', accent: '#475569', nodeBorder: '#94A3B8', topFill: '#334155', topText: '#FFFFFF', bg: '#FFFFFF' },
 };
 
@@ -791,7 +791,7 @@ async function renderOrgChartToCanvas(params: OrgChartExportParams): Promise<HTM
     const extraW = pos.levelIdx === 0 ? 12 : 0;
 
     ctx.fillStyle = isTop ? colors.topFill : '#FFFFFF';
-    ctx.strokeStyle = p.isAdvisory ? '#0D9488' : isTop ? colors.topFill : colors.nodeBorder;
+    ctx.strokeStyle = p.isAdvisory ? '#7C3AED' : isTop ? colors.topFill : colors.nodeBorder;
     ctx.lineWidth = p.isAdvisory ? 2 : 1.5;
     ctx.setLineDash(p.isAdvisory ? [5, 3] : []);
     ctx.beginPath();
@@ -894,7 +894,7 @@ export async function exportOrgChartAsSvg(params: OrgChartExportParams, permissi
       const isTop = isManagerialLevel(p.level);
       const subline = getNodeSubline(p, occ, viewMode);
       const fill = isTop ? colors.topFill : '#FFFFFF';
-      const stroke = p.isAdvisory ? '#0D9488' : isTop ? colors.topFill : colors.nodeBorder;
+      const stroke = p.isAdvisory ? '#7C3AED' : isTop ? colors.topFill : colors.nodeBorder;
       const dash = p.isAdvisory ? ' stroke-dasharray="5,3"' : '';
       const titleText = p.title.length > 34 ? `${p.title.slice(0, 32)}…` : p.title;
       return `<g>

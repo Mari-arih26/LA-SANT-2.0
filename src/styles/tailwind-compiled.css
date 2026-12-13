@@ -389,3 +389,88 @@ table { border-color: inherit; text-indent: 0; }
   .xl\:grid-cols-4 { grid-template-columns:repeat(4, minmax(0, 1fr)); }
   .xl\:grid-cols-\[minmax\(0\,1fr\)_370px\] { grid-template-columns:minmax(0, 1fr) 370px; }
 }
+
+/* SKILL.md Pharma & HR Interactive UI (Azules, Morados/Lilas y Verdes) */
+.bg-\[\#047857\] { background-color: #047857; }
+.bg-\[\#059669\] { background-color: #059669; }
+.bg-\[\#059669\]\/35 { background-color: rgba(5, 150, 105, 0.35); }
+.bg-\[\#1D4ED8\] { background-color: #1D4ED8; }
+.bg-\[\#1E3A8A\] { background-color: #1E3A8A; }
+.bg-\[\#6D28D9\] { background-color: #6D28D9; }
+.bg-\[\#7C3AED\] { background-color: #7C3AED; }
+.bg-\[\#7C3AED\]\/35 { background-color: rgba(124, 58, 237, 0.35); }
+.bg-\[\#D1FAE5\] { background-color: #D1FAE5; }
+.bg-\[\#DBEAFE\] { background-color: #DBEAFE; }
+.bg-\[\#ECFDF5\] { background-color: #ECFDF5; }
+.bg-\[\#ECFDF5\]\/60 { background-color: rgba(236, 253, 245, 0.60); }
+.bg-\[\#ECFDF5\]\/70 { background-color: rgba(236, 253, 245, 0.70); }
+.bg-\[\#EDE9FE\] { background-color: #EDE9FE; }
+.bg-\[\#EFF6FF\] { background-color: #EFF6FF; }
+.bg-\[\#EFF6FF\]\/30 { background-color: rgba(239, 246, 255, 0.30); }
+.bg-\[\#EFF6FF\]\/40 { background-color: rgba(239, 246, 255, 0.40); }
+.bg-\[\#EFF6FF\]\/45 { background-color: rgba(239, 246, 255, 0.45); }
+.bg-\[\#EFF6FF\]\/50 { background-color: rgba(239, 246, 255, 0.50); }
+.bg-\[\#EFF6FF\]\/55 { background-color: rgba(239, 246, 255, 0.55); }
+.bg-\[\#EFF6FF\]\/60 { background-color: rgba(239, 246, 255, 0.60); }
+.bg-\[\#EFF6FF\]\/65 { background-color: rgba(239, 246, 255, 0.65); }
+.bg-\[\#F5F3FF\] { background-color: #F5F3FF; }
+.bg-\[\#F5F3FF\]\/30 { background-color: rgba(245, 243, 255, 0.30); }
+.bg-\[\#F5F3FF\]\/35 { background-color: rgba(245, 243, 255, 0.35); }
+.bg-\[\#F5F3FF\]\/45 { background-color: rgba(245, 243, 255, 0.45); }
+.bg-\[\#F5F3FF\]\/50 { background-color: rgba(245, 243, 255, 0.50); }
+.bg-\[\#F5F3FF\]\/60 { background-color: rgba(245, 243, 255, 0.60); }
+.bg-\[\#F5F3FF\]\/70 { background-color: rgba(245, 243, 255, 0.70); }
+.bg-\[\#FEE2E2\] { background-color: #FEE2E2; }
+.bg-\[\#FEE2E2\]\/55 { background-color: rgba(254, 226, 226, 0.55); }
+.bg-\[\#FEF3C7\] { background-color: #FEF3C7; }
+.bg-\[\#FEF3C7\]\/60 { background-color: rgba(254, 243, 199, 0.60); }
+.bg-white\/70 { background-color: rgba(255, 255, 255, 0.70); }
+.border-\[\#047857\] { border-color: #047857; }
+.border-\[\#1D4ED8\] { border-color: #1D4ED8; }
+.border-\[\#1D4ED8\]\/40 { border-color: rgba(29, 78, 216, 0.40); }
+.border-\[\#1E3A8A\] { border-color: #1E3A8A; }
+.border-\[\#6D28D9\] { border-color: #6D28D9; }
+.border-\[\#7C3AED\] { border-color: #7C3AED; }
+.border-\[\#D1FAE5\] { border-color: #D1FAE5; }
+.border-\[\#DBEAFE\] { border-color: #DBEAFE; }
+.border-\[\#DDD6FE\] { border-color: #DDD6FE; }
+.border-\[\#DDD6FE\]\/70 { border-color: rgba(221, 214, 254, 0.70); }
+.border-white\/20 { border-color: rgba(255, 255, 255, 0.20); }
+.focus\:border-\[\#1D4ED8\]:focus { border-color: #1D4ED8; }
+.focus\:border-\[\#6D28D9\]:focus { border-color: #6D28D9; }
+.hover\:bg-\[\#047857\]:hover { background-color: #047857; }
+.hover\:bg-\[\#1E3A8A\]:hover { background-color: #1E3A8A; }
+.hover\:bg-\[\#5B21B6\]:hover { background-color: #5B21B6; }
+.hover\:bg-\[\#D1FAE5\]:hover { background-color: #D1FAE5; }
+.hover\:bg-\[\#DBEAFE\]:hover { background-color: #DBEAFE; }
+.hover\:bg-\[\#EDE9FE\]:hover { background-color: #EDE9FE; }
+.hover\:bg-\[\#EFF6FF\]:hover { background-color: #EFF6FF; }
+.hover\:bg-\[\#EFF6FF\]\/35:hover { background-color: rgba(239, 246, 255, 0.35); }
+.hover\:bg-\[\#EFF6FF\]\/40:hover { background-color: rgba(239, 246, 255, 0.40); }
+.hover\:bg-\[\#EFF6FF\]\/60:hover { background-color: rgba(239, 246, 255, 0.60); }
+.hover\:bg-\[\#F5F3FF\]:hover { background-color: #F5F3FF; }
+.hover\:bg-\[\#F5F3FF\]\/35:hover { background-color: rgba(245, 243, 255, 0.35); }
+.hover\:bg-\[\#F5F3FF\]\/50:hover { background-color: rgba(245, 243, 255, 0.50); }
+.hover\:bg-\[\#FEE2E2\]\/60:hover { background-color: rgba(254, 226, 226, 0.60); }
+.hover\:bg-white:hover { background-color: #ffffff; }
+.hover\:border-\[\#6D28D9\]:hover { border-color: #6D28D9; }
+.hover\:border-\[\#DBEAFE\]:hover { border-color: #DBEAFE; }
+.hover\:border-\[\#DDD6FE\]:hover { border-color: #DDD6FE; }
+.hover\:text-\[\#6D28D9\]:hover { color: #6D28D9; }
+.min-w-24 { min-width: 6rem; }
+.mt-6 { margin-top: 1.5rem; }
+.pl-2 { padding-left: 0.5rem; }
+.ring-3 { box-shadow: 0 0 0 3px var(--tw-ring-color, rgba(109, 40, 217, 0.25)); }
+.ring-\[\#6D28D9\]\/25 { --tw-ring-color: rgba(109, 40, 217, 0.25); box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.25); }
+.text-\[\#047857\] { color: #047857; }
+.text-\[\#059669\] { color: #059669; }
+.text-\[\#10B981\] { color: #10B981; }
+.text-\[\#1D4ED8\] { color: #1D4ED8; }
+.text-\[\#1E3A8A\] { color: #1E3A8A; }
+.text-\[\#6D28D9\] { color: #6D28D9; }
+.text-\[\#B45309\] { color: #B45309; }
+.text-\[\#B91C1C\] { color: #B91C1C; }
+.text-\[\#D1FAE5\] { color: #D1FAE5; }
+.top-\[calc\(100\%\+8px\)\] { top: calc(100% + 8px); }
+.w-48 { width: 12rem; }
+.w-\[228px\] { width: 228px; }

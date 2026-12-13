@@ -60,11 +60,11 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   return (
     <div className="grid min-h-screen grid-cols-1 bg-[#F8FAFC] lg:grid-cols-[1.05fr_1fr]">
       {/* Panel institucional izquierdo */}
-      <section className="hidden flex-col justify-between bg-[#0F4C81] p-12 text-white lg:flex">
+      <section className="hidden flex-col justify-between bg-[#1E3A8A] p-12 text-white lg:flex">
         <div>
           <LaSanteLogo inverted />
           <div className="mt-12 max-w-md">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1 text-xs font-semibold tracking-wide">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-3 py-1 text-xs font-semibold tracking-wide">
               <ShieldCheck size={14} /> Sistema de Gestión de la Información (SGI)
             </span>
             <h1 className="mt-5 text-[32px] font-bold leading-tight tracking-tight">
@@ -73,6 +73,11 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             <p className="mt-4 text-[15px] leading-relaxed text-white/85">
               Plataforma corporativa de Gestión Humana para Laboratorios La Santé C.A. (Caracas, Venezuela y sedes regionales). Centraliza organigramas P-G-GH-013, Descripciones de Cargo E-G-GH-015#1, firmas digitales trazables, asistencia IA y auditoría SGC/BPM.
             </p>
+            <div className="mt-6 flex flex-wrap gap-2">
+              <span className="rounded-full bg-[#7C3AED]/35 px-3 py-1 text-xs font-semibold text-white">Asistencia IA SGI</span>
+              <span className="rounded-full bg-[#059669]/35 px-3 py-1 text-xs font-semibold text-white">Validación y Firmas</span>
+              <span className="rounded-full bg-white/12 px-3 py-1 text-xs font-semibold text-white">Esquemas SVG / PNG / PDF</span>
+            </div>
           </div>
         </div>
 
@@ -96,8 +101,8 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold ${
                 isFirebaseConfigured
-                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                  : 'border-blue-200 bg-blue-50 text-blue-800'
+                  ? 'border-[#D1FAE5] bg-[#ECFDF5] text-[#047857]'
+                  : 'border-[#DBEAFE] bg-[#EFF6FF] text-[#1E3A8A]'
               }`}
             >
               <Database size={12} /> {isFirebaseConfigured ? 'Firebase Cloud' : 'Demo Local Persistente'}
@@ -106,19 +111,19 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
           {view === 'login' ? (
             <>
-              <h2 className="text-lg font-bold text-slate-900">Inicio de sesión corporativo</h2>
+              <h2 className="text-lg font-bold text-[#1E3A8A]">Inicio de sesión corporativo</h2>
               <p className="mt-1 mb-5 text-[13px] text-slate-600">
                 Ingrese con su correo electrónico institucional para acceder a su portal asignado por rol.
               </p>
 
               {error && (
-                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-800">
+                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-red-200 bg-[#FEE2E2] px-3.5 py-2.5 text-[13px] text-[#B91C1C]">
                   <AlertCircle size={16} className="mt-0.5 shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
               {infoMessage && (
-                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px] text-emerald-800">
+                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3.5 py-2.5 text-[13px] text-[#047857]">
                   <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
                   <span>{infoMessage}</span>
                 </div>
@@ -135,7 +140,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                       id="login-email"
                       type="email"
                       required
-                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-[#0F4C81] focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="usuario@lasante.com.ve"
@@ -155,7 +160,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                         setError('');
                         setInfoMessage('');
                       }}
-                      className="text-xs font-medium text-[#0F4C81] hover:underline"
+                      className="text-xs font-semibold text-[#6D28D9] hover:underline"
                     >
                       ¿Olvidó su contraseña?
                     </button>
@@ -166,7 +171,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                       id="login-password"
                       type="password"
                       required
-                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-[#0F4C81] focus:outline-none"
+                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••••••••"
@@ -177,7 +182,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="mt-1 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C81] px-4 text-sm font-semibold text-white transition hover:bg-[#0B3A63] disabled:opacity-50"
+                  className="mt-1 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 text-sm font-semibold text-white transition hover:bg-[#1E3A8A] disabled:opacity-50"
                 >
                   {loading ? 'Validando sesión y permisos...' : 'Ingresar al Portal'}
                   <ArrowRight size={16} />
@@ -186,17 +191,17 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             </>
           ) : (
             <>
-              <h2 className="text-lg font-bold text-slate-900">Recuperación y verificación de acceso</h2>
+              <h2 className="text-lg font-bold text-[#1E3A8A]">Recuperación y verificación de acceso</h2>
               <p className="mt-1 mb-5 text-[13px] text-slate-600">
                 Enviaremos un enlace seguro vía Firebase Authentication a su correo corporativo registrado.
               </p>
               {error && (
-                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-800">
+                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-red-200 bg-[#FEE2E2] px-3.5 py-2.5 text-[13px] text-[#B91C1C]">
                   <AlertCircle size={16} className="mt-0.5 shrink-0" /> <span>{error}</span>
                 </div>
               )}
               {infoMessage && (
-                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px] text-emerald-800">
+                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3.5 py-2.5 text-[13px] text-[#047857]">
                   <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> <span>{infoMessage}</span>
                 </div>
               )}
@@ -209,7 +214,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     id="reset-email"
                     type="email"
                     required
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#0F4C81] focus:outline-none"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                   />
@@ -217,7 +222,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#0F4C81] px-4 text-sm font-semibold text-white hover:bg-[#0B3A63] disabled:opacity-50"
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 text-sm font-semibold text-white transition hover:bg-[#1E3A8A] disabled:opacity-50"
                 >
                   <KeyRound size={15} /> {loading ? 'Enviando enlace...' : 'Enviar correo de recuperación'}
                 </button>
@@ -249,8 +254,8 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     onClick={() => fillDemoUser(u)}
                     className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-left transition ${
                       email === u.email
-                        ? 'border-[#0F4C81] bg-blue-50'
-                        : 'border-slate-200 bg-slate-50 hover:bg-slate-100'
+                        ? 'border-[#DDD6FE] bg-[#F5F3FF]'
+                        : 'border-slate-200 bg-slate-50 hover:border-[#DBEAFE] hover:bg-[#EFF6FF]/60'
                     }`}
                   >
                     <div>

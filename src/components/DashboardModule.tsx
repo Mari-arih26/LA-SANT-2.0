@@ -99,7 +99,7 @@ export default function DashboardModule({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
+          <h1 className="text-[22px] font-bold tracking-tight text-[#1E3A8A]">
             Panel de Métricas y Control Documental
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-600">
@@ -110,14 +110,14 @@ export default function DashboardModule({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              className="inline-flex h-9.5 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-[13.5px] font-medium text-slate-800 hover:bg-slate-50"
+              className="inline-flex h-9.5 items-center gap-2 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3.5 text-[13.5px] font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]"
               onClick={() => onNavigate('sincronizacion-ia')}
             >
               <Sparkles size={15} /> Actualizar BD con IA
             </button>
             <button
               type="button"
-              className="inline-flex h-9.5 items-center gap-2 rounded-lg bg-[#0F4C81] px-3.5 text-[13.5px] font-medium text-white hover:bg-[#0B3A63]"
+              className="inline-flex h-9.5 items-center gap-2 rounded-lg bg-[#1D4ED8] px-3.5 text-[13.5px] font-semibold text-white transition hover:bg-[#1E3A8A]"
               onClick={() => onNavigate('organigrama')}
             >
               <Network size={15} /> Ir a Organigramas
@@ -128,23 +128,23 @@ export default function DashboardModule({
 
       {/* Rejilla de 8 KPIs */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicadores principales">
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="interactive-card flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-600">Total de Cargos</span>
-            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-blue-50 text-[#0F4C81]">
+            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#1D4ED8]">
               <Briefcase size={17} />
             </span>
           </div>
-          <div className="tabular-nums text-[28px] font-bold leading-none tracking-tight text-slate-900">
+          <div className="tabular-nums text-[28px] font-bold leading-none tracking-tight text-[#1E3A8A]">
             {kpis.totalPositions}
           </div>
           <div className="text-xs text-slate-600">Distribuidos en {state.gerencias.length} gerencias oficiales</div>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="interactive-card flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-600">Total de Colaboradores</span>
-            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-teal-50 text-[#0D9488]">
+            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#ECFDF5] text-[#059669]">
               <Users size={17} />
             </span>
           </div>
@@ -154,10 +154,10 @@ export default function DashboardModule({
           <div className="text-xs text-slate-600">Activos en Planta Boleíta, CEDI y sedes regionales</div>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="interactive-card flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-600">Cargos Vacantes</span>
-            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-red-50 text-red-700">
+            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#FEE2E2] text-[#B91C1C]">
               <UserMinus size={17} />
             </span>
           </div>
@@ -169,14 +169,14 @@ export default function DashboardModule({
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="interactive-card flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-600">Organigramas Vigentes</span>
-            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-teal-50 text-[#0D9488]">
+            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#ECFDF5] text-[#047857]">
               <Network size={17} />
             </span>
           </div>
-          <div className="tabular-nums text-[28px] font-bold leading-none tracking-tight text-slate-900">
+          <div className="tabular-nums text-[28px] font-bold leading-none tracking-tight text-[#047857]">
             {kpis.validOrgCharts} / {kpis.totalOrgCharts}
           </div>
           <div className="text-xs text-slate-600">
@@ -184,47 +184,47 @@ export default function DashboardModule({
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="interactive-card flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-600">DC Firmadas por Colaboradores</span>
-            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-teal-50 text-[#0D9488]">
+            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#ECFDF5] text-[#059669]">
               <FileCheck2 size={17} />
             </span>
           </div>
           <div className="tabular-nums text-[28px] font-bold leading-none tracking-tight text-slate-900">
             {kpis.signedAssignments}
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full bg-[#0D9488] transition-all" style={{ width: `${signatureRate}%` }} />
+          <div className="h-2 overflow-hidden rounded-full bg-[#D1FAE5]">
+            <div className="h-full rounded-full bg-[#059669] transition-all" style={{ width: `${signatureRate}%` }} />
           </div>
           <div className="tabular-nums text-xs text-slate-600">
-            <strong>{signatureRate}%</strong> cumplido · <strong>{kpis.pendingSignatures}</strong> faltan por firmar
+            <strong className="text-[#047857]">{signatureRate}%</strong> cumplido · <strong>{kpis.pendingSignatures}</strong> faltan por firmar
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="interactive-card flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-600">DC Creadas vs Faltantes</span>
-            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-blue-50 text-[#0F4C81]">
+            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#1D4ED8]">
               <FileWarning size={17} />
             </span>
           </div>
           <div className="tabular-nums text-[28px] font-bold leading-none tracking-tight text-slate-900">
             {kpis.totalDCsCreated}{' '}
-            <span className="text-sm font-semibold text-red-700">({kpis.missingDCs} faltantes)</span>
+            <span className="text-sm font-semibold text-[#B91C1C]">({kpis.missingDCs} faltantes)</span>
           </div>
-          <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full bg-[#0F4C81] transition-all" style={{ width: `${dcCoverageRate}%` }} />
+          <div className="h-2 overflow-hidden rounded-full bg-[#DBEAFE]">
+            <div className="h-full rounded-full bg-[#1D4ED8] transition-all" style={{ width: `${dcCoverageRate}%` }} />
           </div>
           <div className="tabular-nums text-xs text-slate-600">
-            <strong>{dcCoverageRate}%</strong> de cargos poseen DC montada
+            <strong className="text-[#1E3A8A]">{dcCoverageRate}%</strong> de cargos poseen DC montada
           </div>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="interactive-card flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-medium text-slate-600">DC Pendientes Validación Gerencial</span>
-            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-amber-50 text-amber-800">
+            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#FEF3C7] text-[#B45309]">
               <Clock size={17} />
             </span>
           </div>
@@ -234,31 +234,33 @@ export default function DashboardModule({
           <div className="text-xs text-slate-600">Esperando firma "Revisado y Aprobado por"</div>
         </div>
 
-        <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
+        <div className="interactive-card flex flex-col gap-2 rounded-xl border border-[#DDD6FE] bg-[#F5F3FF]/50 p-5 shadow-2xs">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-slate-600">DC en Borrador / Actualización</span>
-            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-amber-50 text-amber-800">
+            <span className="text-xs font-medium text-slate-700">DC en Borrador / Actualización</span>
+            <span className="flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#EDE9FE] text-[#6D28D9]">
               <FileClock size={17} />
             </span>
           </div>
-          <div className="tabular-nums text-[28px] font-bold leading-none tracking-tight text-slate-900">
+          <div className="tabular-nums text-[28px] font-bold leading-none tracking-tight text-[#6D28D9]">
             {kpis.draftOrUpdatingDCs}
           </div>
-          <div className="tabular-nums text-xs text-slate-600">{kpis.vigenteDCs} DC se encuentran Vigentes</div>
+          <div className="tabular-nums text-xs text-slate-600">
+            <strong className="text-[#047857]">{kpis.vigenteDCs}</strong> DC se encuentran Vigentes
+          </div>
         </div>
       </section>
 
       {/* Cumplimiento por Gerencia + Alertas */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-5 py-4">
             <div>
-              <h2 className="text-[15px] font-semibold text-slate-900">Estado de Vigencia por Gerencia (8 Oficiales)</h2>
+              <h2 className="text-[15px] font-semibold text-[#1E3A8A]">Estado de Vigencia por Gerencia (8 Oficiales)</h2>
               <p className="text-xs text-slate-600">Control de versión P-G-GH-013 y avance de firmas DC por unidad</p>
             </div>
             <button
               type="button"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-white px-3 text-xs font-semibold text-[#1D4ED8] transition hover:bg-[#EFF6FF]"
               onClick={() => onNavigate('organigrama')}
             >
               Ver organigramas <ArrowRight size={14} />
@@ -280,23 +282,23 @@ export default function DashboardModule({
                   const gSigned = gEmps.filter((e) => e.dcSigned).length;
                   const pct = gEmps.length ? Math.round((gSigned / gEmps.length) * 100) : 100;
                   return (
-                    <tr key={g.id} className="hover:bg-slate-50/80">
+                    <tr key={g.id} className="transition hover:bg-[#EFF6FF]/40">
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">{g.name}</div>
                         <div className="text-xs text-slate-500">{g.managerName}</div>
                       </td>
-                      <td className="tabular-nums px-4 py-3 font-semibold text-[#001B71]">{g.fullCode}</td>
+                      <td className="tabular-nums whitespace-nowrap px-4 py-3 font-semibold text-[#1E3A8A]">{g.fullCode}</td>
                       <td className="px-4 py-3"><StatusBadge status={g.status} /></td>
                       <td className="px-4 py-3">
-                        <div className="min-w-28">
+                        <div className="min-w-24">
                           <div className="tabular-nums mb-1 flex justify-between text-xs">
                             <span>{gSigned}/{gEmps.length}</span>
-                            <strong>{pct}%</strong>
+                            <strong className={pct === 100 ? 'text-[#047857]' : 'text-[#1E3A8A]'}>{pct}%</strong>
                           </div>
                           <div className="h-2 overflow-hidden rounded-full bg-slate-100">
                             <div
-                              className={`h-full rounded-full ${
-                                pct === 100 ? 'bg-[#0D9488]' : pct >= 60 ? 'bg-[#0F4C81]' : 'bg-amber-500'
+                              className={`h-full rounded-full transition-all ${
+                                pct === 100 ? 'bg-[#059669]' : pct >= 60 ? 'bg-[#1D4ED8]' : 'bg-[#7C3AED]'
                               }`}
                               style={{ width: `${pct}%` }}
                             />
@@ -316,17 +318,17 @@ export default function DashboardModule({
             <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
               <div>
                 <h2 className="flex items-center gap-2 text-[15px] font-semibold text-slate-900">
-                  <AlertTriangle size={16} className="text-amber-600" /> Cargos con DC Faltante por Crear
+                  <AlertTriangle size={16} className="text-[#B45309]" /> Cargos con DC Faltante por Crear
                 </h2>
                 <p className="text-xs text-slate-600">Cargos en organigrama sin Descripción de Cargo E-G-GH-015#1 montada</p>
               </div>
-              <span className="tabular-nums rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-800">
+              <span className="tabular-nums rounded-full border border-red-200 bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-semibold text-[#B91C1C]">
                 {kpis.missingDCs}
               </span>
             </div>
             <div className="flex flex-col gap-2.5 p-5">
               {kpis.positionsWithoutDC.length === 0 ? (
-                <div className="flex items-center gap-2 text-[13px] text-emerald-800">
+                <div className="flex items-center gap-2 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3.5 py-2.5 text-[13px] font-medium text-[#047857]">
                   <CheckCircle2 size={16} /> Todos los cargos registrados cuentan con su Descripción de Cargo.
                 </div>
               ) : (
@@ -335,11 +337,11 @@ export default function DashboardModule({
                   return (
                     <div
                       key={pos.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-[#FEE2E2]/55 px-3.5 py-3"
                     >
                       <div>
                         <div className="text-[13.5px] font-semibold text-slate-900">
-                          <span className="tabular-nums text-red-800">{pos.code}</span> · {pos.title}
+                          <span className="tabular-nums text-[#B91C1C]">{pos.code}</span> · {pos.title}
                         </div>
                         <div className="text-xs text-slate-600">
                           {ger?.name} · {pos.level}
@@ -348,10 +350,10 @@ export default function DashboardModule({
                       {permissions.canCreateEditDC && (
                         <button
                           type="button"
-                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3 text-xs font-medium text-white hover:bg-[#0B3A63]"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 text-xs font-semibold text-white transition hover:bg-[#5B21B6]"
                           onClick={() => onCreateDCForPosition(pos)}
                         >
-                          <Sparkles size={13} /> Crear DC
+                          <Sparkles size={13} /> Crear DC con IA
                         </button>
                       )}
                     </div>
@@ -361,9 +363,9 @@ export default function DashboardModule({
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-            <div className="border-b border-slate-200 px-5 py-4">
-              <h2 className="text-[15px] font-semibold text-slate-900">Descripciones de Cargo en Seguimiento</h2>
+          <div className="overflow-hidden rounded-xl border border-[#DDD6FE] bg-white shadow-2xs">
+            <div className="border-b border-[#DDD6FE] bg-[#F5F3FF]/60 px-5 py-4">
+              <h2 className="text-[15px] font-semibold text-[#6D28D9]">Descripciones de Cargo en Seguimiento</h2>
               <p className="text-xs text-slate-600">Pendientes de validación gerencial, actualización o firmas de ocupantes</p>
             </div>
             <div className="flex flex-col gap-2.5 p-5">
@@ -372,11 +374,11 @@ export default function DashboardModule({
                 .map((dc) => (
                   <div
                     key={dc.id}
-                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5"
+                    className="interactive-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5"
                   >
                     <div>
                       <div className="text-[13px] font-semibold text-slate-900">
-                        <span className="tabular-nums text-[#001B71]">{dc.sgiCode}</span> · {dc.title}
+                        <span className="tabular-nums text-[#1E3A8A]">{dc.sgiCode}</span> · {dc.title}
                       </div>
                       <div className="mt-0.5 text-xs text-slate-500">
                         {dc.gerenciaName} · {dc.version}
@@ -386,7 +388,7 @@ export default function DashboardModule({
                       <StatusBadge status={dc.status} />
                       <button
                         type="button"
-                        className="inline-flex h-8 items-center rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        className="inline-flex h-8 items-center rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3 text-xs font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]"
                         onClick={() => onOpenDC(dc.id)}
                       >
                         Abrir

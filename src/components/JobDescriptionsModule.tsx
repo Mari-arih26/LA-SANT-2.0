@@ -64,7 +64,7 @@ const AUTOAYUDA = {
 function AutoHelpBox({ show, text }: { show: boolean; text: string }) {
   if (!show) return null;
   return (
-    <div className="no-print mt-2 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+    <div className="no-print mt-2 flex items-start gap-2 rounded-md border border-[#DDD6FE] bg-[#F5F3FF] px-3 py-2 text-xs leading-relaxed text-[#6D28D9]">
       <HelpCircle size={14} className="mt-0.5 shrink-0" />
       <span><strong>Autoayuda SGI (P-G-GH-015):</strong> {text}</span>
     </div>
@@ -117,6 +117,7 @@ export default function JobDescriptionsModule({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<AIDraftResult | null>(null);
   const [signAction, setSignAction] = useState<'manager' | 'employee' | null>(null);
+  const [exportingDoc, setExportingDoc] = useState<'docx' | 'pdf' | null>(null);
 
   useEffect(() => {
     if (initialSelectedDcId) {
@@ -223,20 +224,26 @@ export default function JobDescriptionsModule({
   };
 
   const handleExportDocx = async () => {
+    setExportingDoc('docx');
     try {
       await exportDCToDocx(draft ?? currentDC!, permissions);
       onToast?.('Descripción de Cargo exportada en formato oficial Word (.docx) con logo La Santé.');
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'Error al exportar Word.');
+    } finally {
+      setExportingDoc(null);
     }
   };
 
   const handleExportPdf = async () => {
+    setExportingDoc('pdf');
     try {
       await exportDCToPdf(draft ?? currentDC!, permissions);
       onToast?.('Descripción de Cargo exportada en formato oficial PDF (E-G-GH-015#1 v.1).');
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'Error al exportar PDF.');
+    } finally {
+      setExportingDoc(null);
     }
   };
 
@@ -259,7 +266,7 @@ export default function JobDescriptionsModule({
     const suggestedVerbs = SGI_VERBS_BY_LEVEL[draft.level] ?? [];
 
     const sectionBarCls =
-      'flex items-center justify-between rounded-md border-l-3 border-[#0F4C81] bg-blue-50 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-[#001B71]';
+      'flex items-center justify-between rounded-md border-l-3 border-[#1D4ED8] bg-[#EFF6FF] px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-[#1E3A8A]';
 
     return (
       <div className="flex flex-col gap-5">
@@ -267,14 +274,14 @@ export default function JobDescriptionsModule({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
               onClick={() => setSelectedDcId(null)}
             >
               <ArrowLeft size={14} /> Volver al listado
             </button>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="tabular-nums rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-[#001B71]">
+                <span className="tabular-nums rounded-full border border-[#DBEAFE] bg-[#EFF6FF] px-2.5 py-0.5 text-xs font-semibold text-[#1E3A8A]">
                   {draft.sgiCode}
                 </span>
                 <span className="tabular-nums rounded-full border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
@@ -282,17 +289,17 @@ export default function JobDescriptionsModule({
                 </span>
                 <StatusBadge status={draft.status} />
               </div>
-              <h1 className="mt-1 text-lg font-bold text-slate-900">{draft.title}</h1>
+              <h1 className="mt-1 text-lg font-bold text-[#1E3A8A]">{draft.title}</h1>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium ${
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
                 showAutoayuda
-                  ? 'bg-[#0D9488] text-white'
-                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'bg-[#6D28D9] text-white hover:bg-[#5B21B6]'
+                  : 'border border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9] hover:bg-[#EDE9FE]'
               }`}
               onClick={() => setShowAutoayuda((v) => !v)}
             >
@@ -300,11 +307,11 @@ export default function JobDescriptionsModule({
             </button>
 
             {canEditCurrentDC && (
-              <div className="inline-flex overflow-hidden rounded-lg border border-slate-300">
+              <div className="inline-flex overflow-hidden rounded-lg border border-[#DBEAFE]">
                 <button
                   type="button"
-                  className={`inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium ${
-                    viewMode === 'edit' ? 'bg-[#0F4C81] text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                  className={`inline-flex h-8 items-center gap-1.5 px-3 text-xs font-semibold transition ${
+                    viewMode === 'edit' ? 'bg-[#1D4ED8] text-white' : 'bg-white text-slate-600 hover:bg-[#EFF6FF]'
                   }`}
                   onClick={() => setViewMode('edit')}
                 >
@@ -312,8 +319,8 @@ export default function JobDescriptionsModule({
                 </button>
                 <button
                   type="button"
-                  className={`inline-flex h-8 items-center gap-1.5 px-3 text-xs font-medium ${
-                    viewMode === 'preview' ? 'bg-[#0F4C81] text-white' : 'bg-white text-slate-600 hover:bg-slate-50'
+                  className={`inline-flex h-8 items-center gap-1.5 px-3 text-xs font-semibold transition ${
+                    viewMode === 'preview' ? 'bg-[#1D4ED8] text-white' : 'bg-white text-slate-600 hover:bg-[#EFF6FF]'
                   }`}
                   onClick={() => setViewMode('preview')}
                 >
@@ -323,24 +330,26 @@ export default function JobDescriptionsModule({
             )}
 
             {permissions.canDownloadFiles ? (
-              <>
+              <div className="flex items-center gap-1.5 border-l border-slate-200 pl-2">
                 <button
                   type="button"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  disabled={exportingDoc !== null}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-3 text-xs font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE] disabled:opacity-50"
                   onClick={handleExportDocx}
                 >
-                  <Download size={13} /> Word (.docx)
+                  <Download size={13} /> {exportingDoc === 'docx' ? 'Generando...' : 'Word (.docx)'}
                 </button>
                 <button
                   type="button"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  disabled={exportingDoc !== null}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3 text-xs font-semibold text-[#047857] transition hover:bg-[#D1FAE5] disabled:opacity-50"
                   onClick={handleExportPdf}
                 >
-                  <Download size={13} /> PDF
+                  <Download size={13} /> {exportingDoc === 'pdf' ? 'Generando...' : 'PDF'}
                 </button>
-              </>
+              </div>
             ) : (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-[#FEF3C7] px-2.5 py-1 text-xs font-semibold text-[#B45309]">
                 <Lock size={12} /> Descarga bloqueada (Auditoría)
               </span>
             )}
@@ -349,7 +358,7 @@ export default function JobDescriptionsModule({
               <button
                 type="button"
                 disabled={saving}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3.5 text-xs font-semibold text-white hover:bg-[#0B3A63] disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1E3A8A] disabled:opacity-50"
                 onClick={handleSave}
               >
                 <Save size={13} /> {saving ? 'Guardando...' : 'Guardar Cambios'}
@@ -360,7 +369,7 @@ export default function JobDescriptionsModule({
 
         {isManager &&
           (activeManagerGrant ? (
-            <div className="no-print flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-900">
+            <div className="no-print flex items-start gap-2.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-4 py-3 text-[13px] text-[#6D28D9]">
               <Clock size={16} className="mt-0.5 shrink-0" />
               <div>
                 <strong>Permiso temporal de edición activo ({formatRemainingTime(activeManagerGrant.expiresAt)}):</strong>{' '}
@@ -368,7 +377,7 @@ export default function JobDescriptionsModule({
               </div>
             </div>
           ) : (
-            <div className="no-print flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+            <div className="no-print flex items-start gap-2.5 rounded-lg border border-amber-200 bg-[#FEF3C7] px-4 py-3 text-[13px] text-[#B45309]">
               <Lock size={16} className="mt-0.5 shrink-0" />
               <div>
                 <strong>Modo solo lectura:</strong> No posee un permiso temporal de edición habilitado sobre esta DC.
@@ -380,20 +389,20 @@ export default function JobDescriptionsModule({
         <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_370px]">
           <article className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
             {/* Membrete oficial E-G-GH-015#1 v.1 */}
-            <div className="grid grid-cols-1 border-b-2 border-[#0F4C81] md:grid-cols-[200px_1fr_210px]">
+            <div className="grid grid-cols-1 border-b-2 border-[#1E3A8A] md:grid-cols-[200px_1fr_210px]">
               <div className="flex items-center justify-center border-b border-slate-200 p-4 md:border-r md:border-b-0">
                 <LaSanteLogo height={30} showSubtitle={false} />
               </div>
               <div className="flex flex-col items-center justify-center border-b border-slate-200 p-4 text-center md:border-r md:border-b-0">
-                <div className="text-[15px] font-bold tracking-wide text-[#001B71]">DESCRIPCIÓN DE CARGOS</div>
+                <div className="text-[15px] font-bold tracking-wide text-[#1E3A8A]">DESCRIPCIÓN DE CARGOS</div>
                 <div className="mt-0.5 text-[13px] font-semibold text-slate-900">{draft.title}</div>
                 <div className="mt-0.5 text-[11px] text-slate-500">
                   Procedimiento {draft.procedureCode ?? 'P-G-GH-015 v.4'} · Laboratorios La Santé C.A.
                 </div>
               </div>
-              <div className="tabular-nums flex flex-col justify-center gap-0.5 bg-[#F8FAFC] p-3.5 text-xs">
+              <div className="tabular-nums flex flex-col justify-center gap-0.5 bg-[#EFF6FF]/45 p-3.5 text-xs">
                 <div><strong>Formato:</strong> {draft.formatCode ?? 'E – G – GH – 015#1 v.1'}</div>
-                <div><strong>Código DC:</strong> {draft.sgiCode}</div>
+                <div><strong>Código DC:</strong> <span className="font-semibold text-[#1E3A8A]">{draft.sgiCode}</span></div>
                 <div><strong>Versión:</strong> {draft.version} · <strong>Creación:</strong> {draft.createdAt}</div>
                 <div><strong>Validación:</strong> {draft.validatedAt ?? 'Pendiente'}</div>
               </div>
@@ -413,11 +422,11 @@ export default function JobDescriptionsModule({
 
             <div className="flex flex-col gap-5 p-6">
               {showAutoayuda && suggestedVerbs.length > 0 && (
-                <div className="no-print flex flex-col gap-1.5 rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+                <div className="no-print flex flex-col gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] p-3 text-xs text-[#6D28D9]">
                   <div className="font-bold">Anexo N° 2 (P-G-GH-015) — Verbos sugeridos para nivel "{draft.level}":</div>
                   <div className="flex flex-wrap gap-1.5">
                     {suggestedVerbs.map((v) => (
-                      <span key={v} className="rounded-full border border-blue-200 bg-white px-2.5 py-0.5 font-semibold text-[#001B71]">
+                      <span key={v} className="rounded-full border border-[#DDD6FE] bg-white px-2.5 py-0.5 font-semibold text-[#6D28D9]">
                         {v}
                       </span>
                     ))}
@@ -428,7 +437,7 @@ export default function JobDescriptionsModule({
               {/* 1. IDENTIFICACIÓN */}
               <section>
                 <div className={sectionBarCls}>1. Identificación del Cargo</div>
-                <div className="mt-2.5 grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 md:grid-cols-2">
+                <div className="mt-2.5 grid grid-cols-1 gap-3 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF]/30 p-3.5 md:grid-cols-2">
                   <div>
                     <div className="text-[11.5px] font-semibold text-slate-500">Unidad (Gerencia)</div>
                     <div className="mt-0.5 font-semibold text-slate-900">{draft.gerenciaName}</div>
@@ -436,9 +445,9 @@ export default function JobDescriptionsModule({
                   <div>
                     <div className="text-[11.5px] font-semibold text-slate-500">Código (P-G-GH-015)</div>
                     {isEditing && isAdmin ? (
-                      <input className="tabular-nums mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm" value={draft.sgiCode} onChange={(e) => setDraft({ ...draft, sgiCode: e.target.value.toUpperCase() })} />
+                      <input className="tabular-nums mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-[#1D4ED8] focus:outline-none" value={draft.sgiCode} onChange={(e) => setDraft({ ...draft, sgiCode: e.target.value.toUpperCase() })} />
                     ) : (
-                      <div className="tabular-nums mt-0.5 font-bold text-[#001B71]">{draft.sgiCode}</div>
+                      <div className="tabular-nums mt-0.5 font-bold text-[#1E3A8A]">{draft.sgiCode}</div>
                     )}
                   </div>
                   <div>
@@ -485,7 +494,7 @@ export default function JobDescriptionsModule({
                 <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.proposito} />
                 <div className="mt-2.5">
                   {isEditing ? (
-                    <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-sm leading-relaxed focus:border-[#0F4C81] focus:outline-none" rows={3} value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value })} />
+                    <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-sm leading-relaxed focus:border-[#1D4ED8] focus:outline-none" rows={3} value={draft.purpose} onChange={(e) => setDraft({ ...draft, purpose: e.target.value })} />
                   ) : (
                     <p className="text-[13.5px] leading-relaxed text-slate-900">{draft.purpose}</p>
                   )}
@@ -497,14 +506,14 @@ export default function JobDescriptionsModule({
                 <div className={sectionBarCls}>
                   <span>
                     3. Finalidades{' '}
-                    <span className={`tabular-nums font-medium normal-case ${finalidadesCount > 7 ? 'text-red-700' : 'text-[#0F4C81]'}`}>
+                    <span className={`tabular-nums font-medium normal-case ${finalidadesCount > 7 ? 'text-red-700' : 'text-[#1D4ED8]'}`}>
                       ({finalidadesCount}/7 según P-G-GH-015)
                     </span>
                   </span>
                   {isEditing && (
                     <button
                       type="button"
-                      className="no-print inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11.5px] font-semibold normal-case text-[#0F4C81] hover:bg-blue-100"
+                      className="no-print inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11.5px] font-semibold normal-case text-[#1D4ED8] hover:bg-blue-100"
                       onClick={() => setDraft({ ...draft, finalidades: [...draft.finalidades, { accionFuncion: '', resultado: '' }] })}
                     >
                       <Plus size={12} /> Añadir finalidad
@@ -527,7 +536,7 @@ export default function JobDescriptionsModule({
                           <td className="p-2.5 align-top">
                             {isEditing ? (
                               <textarea
-                                className="w-full rounded-md border border-slate-300 p-2 text-xs leading-relaxed focus:border-[#0F4C81] focus:outline-none"
+                                className="w-full rounded-md border border-slate-300 p-2 text-xs leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
                                 rows={3}
                                 value={f.accionFuncion}
                                 onChange={(e) => {
@@ -543,7 +552,7 @@ export default function JobDescriptionsModule({
                           <td className="p-2.5 align-top text-slate-700">
                             {isEditing ? (
                               <textarea
-                                className="w-full rounded-md border border-slate-300 p-2 text-xs leading-relaxed focus:border-[#0F4C81] focus:outline-none"
+                                className="w-full rounded-md border border-slate-300 p-2 text-xs leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
                                 rows={3}
                                 value={f.resultado}
                                 onChange={(e) => {
@@ -591,10 +600,10 @@ export default function JobDescriptionsModule({
                     ] as Array<[keyof NaturalezaAlcance, string]>
                   ).map(([fieldKey, label]) => (
                     <div key={fieldKey} className="flex flex-col gap-1">
-                      <label className="text-xs font-bold text-[#001B71]">{label}</label>
+                      <label className="text-xs font-bold text-[#1E3A8A]">{label}</label>
                       {isEditing ? (
                         <textarea
-                          className="w-full rounded-lg border border-slate-300 p-2.5 text-[13px] leading-relaxed focus:border-[#0F4C81] focus:outline-none"
+                          className="w-full rounded-lg border border-slate-300 p-2.5 text-[13px] leading-relaxed focus:border-[#1D4ED8] focus:outline-none"
                           rows={fieldKey === 'actividades' ? 4 : 2}
                           value={draft.naturalezaAlcance[fieldKey]}
                           onChange={(e) =>
@@ -620,7 +629,7 @@ export default function JobDescriptionsModule({
                 <AutoHelpBox show={showAutoayuda} text={AUTOAYUDA.relaciones} />
                 <div className="mt-2.5 grid grid-cols-1 gap-3.5 md:grid-cols-2">
                   <div className="flex flex-col gap-1">
-                    <label className="text-xs font-bold text-[#001B71]">5.1 INTERNAS</label>
+                    <label className="text-xs font-bold text-[#1E3A8A]">5.1 INTERNAS</label>
                     {isEditing ? (
                       <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-[13px]" rows={3} value={draft.relaciones.internas} onChange={(e) => setDraft({ ...draft, relaciones: { ...draft.relaciones, internas: e.target.value } })} />
                     ) : (
@@ -628,7 +637,7 @@ export default function JobDescriptionsModule({
                     )}
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label className="text-xs font-bold text-[#001B71]">5.2 EXTERNAS</label>
+                    <label className="text-xs font-bold text-[#1E3A8A]">5.2 EXTERNAS</label>
                     {isEditing ? (
                       <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-[13px]" rows={3} value={draft.relaciones.externas} onChange={(e) => setDraft({ ...draft, relaciones: { ...draft.relaciones, externas: e.target.value } })} />
                     ) : (
@@ -642,7 +651,7 @@ export default function JobDescriptionsModule({
               <section>
                 <div className={sectionBarCls}>
                   <span>6. Perfil del Cargo</span>
-                  <span className={`tabular-nums text-[11px] font-medium normal-case ${habilidadesCount > 7 ? 'text-red-700' : 'text-[#0F4C81]'}`}>
+                  <span className={`tabular-nums text-[11px] font-medium normal-case ${habilidadesCount > 7 ? 'text-red-700' : 'text-[#1D4ED8]'}`}>
                     Habilidades: {habilidadesCount}/7 máx.
                   </span>
                 </div>
@@ -657,7 +666,7 @@ export default function JobDescriptionsModule({
                     ] as Array<[keyof PerfilCargo, string]>
                   ).map(([k, lbl]) => (
                     <div key={k} className="flex flex-col gap-1">
-                      <label className="text-xs font-bold text-[#001B71]">{lbl}</label>
+                      <label className="text-xs font-bold text-[#1E3A8A]">{lbl}</label>
                       {isEditing ? (
                         <textarea className="w-full rounded-lg border border-slate-300 p-2.5 text-[13px]" rows={3} value={draft.perfil[k]} onChange={(e) => setDraft({ ...draft, perfil: { ...draft.perfil, [k]: e.target.value } })} />
                       ) : (
@@ -673,30 +682,30 @@ export default function JobDescriptionsModule({
                 <div className={sectionBarCls}>7. Aprobación y Firmas Digitales Oficiales (E-G-GH-015#1)</div>
                 <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
                   <div className="rounded-lg border border-slate-300 bg-slate-50 p-3">
-                    <div className="border-b border-slate-200 pb-1.5 text-xs font-bold text-[#001B71]">Elaborado por:</div>
+                    <div className="border-b border-slate-200 pb-1.5 text-xs font-bold text-[#1E3A8A]">Elaborado por:</div>
                     <div className="mt-2 text-xs font-semibold text-slate-900">{draft.elaboratedBy}</div>
                     <div className="tabular-nums mt-1 text-[11.5px] text-slate-500">Fecha: {draft.createdAt}</div>
                   </div>
 
-                  <div className={`rounded-lg border border-slate-300 p-3 ${draft.managerValidation.validated ? 'bg-teal-50' : 'bg-amber-50'}`}>
-                    <div className="border-b border-slate-200 pb-1.5 text-xs font-bold text-[#001B71]">Revisado y Aprobado por:</div>
+                  <div className={`rounded-lg border p-3 ${draft.managerValidation.validated ? 'border-[#D1FAE5] bg-[#ECFDF5]' : 'border-amber-200 bg-[#FEF3C7]/60'}`}>
+                    <div className="border-b border-slate-200 pb-1.5 text-xs font-bold text-[#1E3A8A]">Revisado y Aprobado por:</div>
                     {draft.managerValidation.validated ? (
                       <>
                         {draft.managerValidation.signatureDataUrl && (
-                          <img src={draft.managerValidation.signatureDataUrl} alt="Firma Gerente" className="mt-1.5 max-h-11 rounded border border-slate-200 bg-white" />
+                          <img src={draft.managerValidation.signatureDataUrl} alt="Firma Gerente" className="mt-1.5 max-h-11 rounded border border-[#D1FAE5] bg-white" />
                         )}
-                        <div className="mt-1 text-xs font-semibold text-teal-800">{draft.managerValidation.validatedBy}</div>
+                        <div className="mt-1 text-xs font-semibold text-[#047857]">{draft.managerValidation.validatedBy}</div>
                         <div className="tabular-nums text-[11px] text-slate-600">
                           {draft.managerValidation.validatedAt ? new Date(draft.managerValidation.validatedAt).toLocaleString('es-VE') : ''}
                         </div>
                       </>
                     ) : (
-                      <div className="mt-2 text-xs text-amber-800">Pendiente firma del Gerente de Área.</div>
+                      <div className="mt-2 text-xs text-[#B45309]">Pendiente firma del Gerente de Área.</div>
                     )}
                   </div>
 
-                  <div className={`rounded-lg border border-slate-300 p-3 ${draft.collaboratorSignatures.length > 0 ? 'bg-emerald-50' : 'bg-slate-50'}`}>
-                    <div className="border-b border-slate-200 pb-1.5 text-xs font-bold text-[#001B71]">
+                  <div className={`rounded-lg border p-3 ${draft.collaboratorSignatures.length > 0 ? 'border-[#D1FAE5] bg-[#ECFDF5]' : 'border-slate-300 bg-slate-50'}`}>
+                    <div className="border-b border-slate-200 pb-1.5 text-xs font-bold text-[#1E3A8A]">
                       Ocupante ({draft.collaboratorSignatures.length}/{positionEmployees.length}):
                     </div>
                     {draft.collaboratorSignatures.length === 0 ? (
@@ -704,8 +713,8 @@ export default function JobDescriptionsModule({
                     ) : (
                       <div className="mt-1.5 flex flex-col gap-1.5">
                         {draft.collaboratorSignatures.map((sig, i) => (
-                          <div key={i} className="border-b border-dashed border-emerald-200 pb-1 last:border-b-0">
-                            <div className="text-xs font-semibold text-emerald-900">{sig.employeeName}</div>
+                          <div key={i} className="border-b border-dashed border-[#D1FAE5] pb-1 last:border-b-0">
+                            <div className="text-xs font-semibold text-[#047857]">{sig.employeeName}</div>
                             <div className="tabular-nums text-[10.5px] text-slate-600">
                               {new Date(sig.signedAt).toLocaleDateString('es-VE')} · {sig.hash}
                             </div>
@@ -721,14 +730,14 @@ export default function JobDescriptionsModule({
 
           {/* PANEL LATERAL DE CONTROL, IA Y CAMBIOS DE GERENTES */}
           <aside className="no-print sticky top-20 flex flex-col gap-4">
-            <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                <ShieldCheck size={16} className="text-[#001B71]" /> Control Documental SGI
+            <div className="flex flex-col gap-3 rounded-xl border border-[#DBEAFE] bg-white p-5 shadow-2xs">
+              <div className="flex items-center gap-1.5 text-sm font-bold text-[#1E3A8A]">
+                <ShieldCheck size={16} className="text-[#1D4ED8]" /> Control Documental SGI
               </div>
               <div className="flex flex-col gap-1">
                 <label className="text-xs font-semibold text-slate-700">Estatus de la DC</label>
                 <select
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none disabled:bg-slate-100"
                   disabled={!isAdmin}
                   value={draft.status}
                   onChange={(e) => setDraft({ ...draft, status: e.target.value as DCStatus })}
@@ -737,25 +746,25 @@ export default function JobDescriptionsModule({
                 </select>
               </div>
               {canManagerValidateNow && (
-                <button type="button" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0D9488] px-3 text-xs font-semibold text-white hover:bg-[#0F766E]" onClick={() => setSignAction('manager')}>
+                <button type="button" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]" onClick={() => setSignAction('manager')}>
                   <PenTool size={14} /> Revisar, Aprobar y Firmar (Gerente)
                 </button>
               )}
               {currentUserEmployee && !currentUserEmployee.dcSigned && (
-                <button type="button" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F4C81] px-3 text-xs font-semibold text-white hover:bg-[#0B3A63]" onClick={() => setSignAction('employee')}>
+                <button type="button" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]" onClick={() => setSignAction('employee')}>
                   <PenTool size={14} /> Firmar en Recuadro Ocupante
                 </button>
               )}
               {isAdmin && (
-                <button type="button" className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50" onClick={() => onArchiveAndBumpDC(draft.id)}>
+                <button type="button" className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50" onClick={() => onArchiveAndBumpDC(draft.id)}>
                   <Archive size={13} /> Sellar OBSOLETO y abrir nueva versión
                 </button>
               )}
             </div>
 
             {permissions.canUseAI && (
-              <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
-                <div className="flex items-center gap-1.5 text-sm font-bold text-[#001B71]">
+              <div className="flex flex-col gap-3 rounded-xl border border-[#DDD6FE] bg-[#F5F3FF]/45 p-5 shadow-2xs">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-[#6D28D9]">
                   <Sparkles size={16} /> Asistente IA (Método P-G-GH-015)
                 </div>
                 <p className="text-xs text-slate-600">
@@ -763,17 +772,17 @@ export default function JobDescriptionsModule({
                 </p>
 
                 <div className="flex flex-col gap-2">
-                  <label className={`flex cursor-pointer gap-2 rounded-lg border p-2.5 text-xs ${aiMode === 'structured' ? 'border-[#001B71] bg-blue-50' : 'border-slate-200 bg-white'}`}>
+                  <label className={`flex cursor-pointer gap-2 rounded-lg border p-2.5 text-xs transition ${aiMode === 'structured' ? 'border-[#6D28D9] bg-white shadow-2xs' : 'border-[#DDD6FE] bg-white/70 hover:bg-white'}`}>
                     <input type="radio" name="ai-mode" checked={aiMode === 'structured'} onChange={() => setAiMode('structured')} />
                     <div>
-                      <strong>1. Con base en la estructura actual</strong>
+                      <strong className={aiMode === 'structured' ? 'text-[#6D28D9]' : 'text-slate-800'}>1. Con base en la estructura actual</strong>
                       <div className="mt-0.5 text-[11.5px] text-slate-600">Analiza las DC existentes de la gerencia para evitar solapes funcionales.</div>
                     </div>
                   </label>
-                  <label className={`flex cursor-pointer gap-2 rounded-lg border p-2.5 text-xs ${aiMode === 'independent' ? 'border-[#001B71] bg-blue-50' : 'border-slate-200 bg-white'}`}>
+                  <label className={`flex cursor-pointer gap-2 rounded-lg border p-2.5 text-xs transition ${aiMode === 'independent' ? 'border-[#6D28D9] bg-white shadow-2xs' : 'border-[#DDD6FE] bg-white/70 hover:bg-white'}`}>
                     <input type="radio" name="ai-mode" checked={aiMode === 'independent'} onChange={() => setAiMode('independent')} />
                     <div>
-                      <strong>2. Sin tomar en cuenta estructura actual</strong>
+                      <strong className={aiMode === 'independent' ? 'text-[#6D28D9]' : 'text-slate-800'}>2. Sin tomar en cuenta estructura actual</strong>
                       <div className="mt-0.5 text-[11.5px] text-slate-600">Redacción abierta e independiente bajo formato E-G-GH-015#1.</div>
                     </div>
                   </label>
@@ -781,19 +790,19 @@ export default function JobDescriptionsModule({
 
                 <div>
                   <label className="text-xs font-semibold text-slate-700">Indicaciones específicas (opcional)</label>
-                  <input className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs" placeholder="Ej. Énfasis en IQ/OQ/PQ, manejo SAP, CEDI..." value={aiNotes} onChange={(e) => setAiNotes(e.target.value)} />
+                  <input className="mt-1 w-full rounded-lg border border-[#DDD6FE] bg-white px-3 py-1.5 text-xs focus:border-[#6D28D9] focus:outline-none" placeholder="Ej. Énfasis en IQ/OQ/PQ, manejo SAP, CEDI..." value={aiNotes} onChange={(e) => setAiNotes(e.target.value)} />
                 </div>
 
-                <button type="button" disabled={aiLoading} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#0F4C81] px-4 text-xs font-semibold text-white hover:bg-[#0B3A63] disabled:opacity-50" onClick={handleGenerateAI}>
+                <button type="button" disabled={aiLoading} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-[#6D28D9] px-4 text-xs font-semibold text-white transition hover:bg-[#5B21B6] disabled:opacity-50" onClick={handleGenerateAI}>
                   <Sparkles size={14} /> {aiLoading ? 'Redactando según P-G-GH-015...' : 'Generar Redacción con IA'}
                 </button>
 
                 {aiResult && (
-                  <div className="flex flex-col gap-2 rounded-lg border border-teal-200 bg-teal-50 p-3">
-                    <div className="text-xs font-bold text-teal-800">{aiResult.engine}</div>
+                  <div className="flex flex-col gap-2 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] p-3">
+                    <div className="text-xs font-bold text-[#047857]">{aiResult.engine}</div>
                     <div className="text-xs text-slate-700">{aiResult.overlapSummary}</div>
                     {aiResult.overlapFindings.length > 0 && (
-                      <div className="rounded border border-teal-100 bg-white p-2 text-[11.5px]">
+                      <div className="rounded border border-[#D1FAE5] bg-white p-2 text-[11.5px]">
                         <strong>DC verificadas anti-solape:</strong>
                         <ul className="mt-1 list-disc pl-4">
                           {aiResult.overlapFindings.map((f, idx) => (
@@ -802,7 +811,7 @@ export default function JobDescriptionsModule({
                         </ul>
                       </div>
                     )}
-                    <button type="button" className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-[#0D9488] px-3 text-xs font-semibold text-white hover:bg-[#0F766E]" onClick={applyAiProposal}>
+                    <button type="button" className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]" onClick={applyAiProposal}>
                       <CheckCircle2 size={13} /> Aplicar propuesta al formato oficial
                     </button>
                   </div>
@@ -813,21 +822,21 @@ export default function JobDescriptionsModule({
             {permissions.canViewManagerDiffs && (
               <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-2xs">
                 <div className="flex items-center justify-between text-sm font-bold text-slate-900">
-                  <span className="flex items-center gap-1.5"><History size={16} className="text-[#001B71]" /> Cambios de Gerentes</span>
-                  <span className="tabular-nums rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{currentDC.managerChangeLogs.length}</span>
+                  <span className="flex items-center gap-1.5 text-[#6D28D9]"><History size={16} /> Cambios de Gerentes</span>
+                  <span className="tabular-nums rounded-full bg-[#EDE9FE] px-2 py-0.5 text-xs font-semibold text-[#6D28D9]">{currentDC.managerChangeLogs.length}</span>
                 </div>
                 {currentDC.managerChangeLogs.length === 0 ? (
                   <p className="text-xs text-slate-500">Sin modificaciones gerenciales registradas en esta versión.</p>
                 ) : (
                   <div className="flex max-h-85 flex-col gap-2.5 overflow-y-auto">
                     {currentDC.managerChangeLogs.map((chg) => (
-                      <div key={chg.id} className="flex flex-col gap-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
+                      <div key={chg.id} className="flex flex-col gap-1.5 rounded-lg border border-[#DDD6FE]/70 bg-[#F5F3FF]/35 p-2.5">
                         <div className="text-xs font-bold text-slate-900">{chg.fieldLabel}</div>
                         <div className="tabular-nums text-[11px] text-slate-500">
                           {chg.changedBy} · {new Date(chg.timestamp).toLocaleString('es-VE')}
                         </div>
-                        <div className="rounded bg-red-50 px-2 py-1 text-xs text-red-800 line-through">{chg.oldValue || '(Vacío)'}</div>
-                        <div className="rounded bg-emerald-50 px-2 py-1 text-xs text-emerald-800">{chg.newValue || '(Vacío)'}</div>
+                        <div className="rounded bg-[#FEE2E2] px-2 py-1 text-xs text-[#B91C1C] line-through">{chg.oldValue || '(Vacío)'}</div>
+                        <div className="rounded bg-[#ECFDF5] px-2 py-1 text-xs text-[#047857]">{chg.newValue || '(Vacío)'}</div>
                       </div>
                     ))}
                   </div>
@@ -865,7 +874,7 @@ export default function JobDescriptionsModule({
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
+          <h1 className="text-[22px] font-bold tracking-tight text-[#1E3A8A]">
             Descripciones de Cargo (Formato E-G-GH-015#1)
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-600">
@@ -873,14 +882,14 @@ export default function JobDescriptionsModule({
           </p>
         </div>
         {isAuditor && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-[#FEF3C7] px-3 py-1 text-xs font-semibold text-[#B45309]">
             <Lock size={12} /> Auditoría SGC: solo lectura, sin descargas ni edición
           </span>
         )}
       </div>
 
       {isAdmin && positionsMissingDC.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DDD6FE] bg-[#F5F3FF] px-4 py-3 text-[13px] text-[#6D28D9]">
           <div className="flex items-center gap-2.5">
             <AlertCircle size={18} className="shrink-0" />
             <div>
@@ -890,7 +899,7 @@ export default function JobDescriptionsModule({
           </div>
           <div className="flex flex-wrap gap-2">
             {positionsMissingDC.map((p) => (
-              <button key={p.id} type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3 text-xs font-semibold text-white hover:bg-[#0B3A63]" onClick={() => onCreateDCForPosition(p)}>
+              <button key={p.id} type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-3 text-xs font-semibold text-white transition hover:bg-[#5B21B6]" onClick={() => onCreateDCForPosition(p)}>
                 <Sparkles size={13} /> Crear {p.code}
               </button>
             ))}
@@ -901,15 +910,15 @@ export default function JobDescriptionsModule({
       <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
         <div className="relative min-w-[240px] flex-1">
           <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-          <input className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-[#0F4C81] focus:outline-none" placeholder="Buscar por código DC-BB-CC-DD, cargo o gerencia..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="w-full rounded-lg border border-slate-300 py-2 pr-3 pl-9 text-sm focus:border-[#1D4ED8] focus:outline-none" placeholder="Buscar por código DC-BB-CC-DD, cargo o gerencia..." value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
         {!isManager && (
-          <select className="w-68 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" value={filterGerencia} onChange={(e) => setFilterGerencia(e.target.value)}>
+          <select className="w-68 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none" value={filterGerencia} onChange={(e) => setFilterGerencia(e.target.value)}>
             <option value="all">Todas las gerencias (8)</option>
             {state.gerencias.map((g) => <option key={g.id} value={g.id}>{g.sigla} — {g.name}</option>)}
           </select>
         )}
-        <select className="w-56 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+        <select className="w-56 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/50 px-3 py-2 text-sm font-medium text-[#6D28D9] focus:border-[#6D28D9] focus:outline-none" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
           <option value="all">Todos los estatus</option>
           {STATUS_OPTIONS.map((st) => <option key={st} value={st}>{st}</option>)}
         </select>
@@ -919,7 +928,7 @@ export default function JobDescriptionsModule({
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-[13.5px]">
             <thead>
-              <tr className="border-b border-slate-200 bg-[#F8FAFC] text-left text-[11.5px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr className="border-b border-[#DBEAFE] bg-[#EFF6FF]/65 text-left text-[11.5px] font-semibold uppercase tracking-wider text-[#1E3A8A]">
                 <th className="px-4 py-3">Código DC / Cargo</th>
                 <th className="px-4 py-3">Unidad / Localización</th>
                 <th className="px-4 py-3">Versión</th>
@@ -932,8 +941,19 @@ export default function JobDescriptionsModule({
               {visibleDCs.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-10 text-center text-slate-500">
-                    <FileText size={30} className="mx-auto mb-2 text-slate-400" />
-                    No se encontraron Descripciones de Cargo con los filtros aplicados.
+                    <FileText size={30} className="mx-auto mb-2 text-[#6D28D9]" />
+                    <div className="font-semibold text-slate-800">No se encontraron Descripciones de Cargo con los filtros aplicados.</div>
+                    <button
+                      type="button"
+                      className="mt-3 inline-flex h-8 items-center rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3.5 text-xs font-semibold text-[#6D28D9] hover:bg-[#EDE9FE]"
+                      onClick={() => {
+                        setSearch('');
+                        if (!isManager) setFilterGerencia('all');
+                        setFilterStatus('all');
+                      }}
+                    >
+                      Restablecer filtros
+                    </button>
                   </td>
                 </tr>
               ) : (
@@ -945,10 +965,10 @@ export default function JobDescriptionsModule({
                     : undefined;
 
                   return (
-                    <tr key={dc.id} className="hover:bg-slate-50/70">
+                    <tr key={dc.id} className="transition hover:bg-[#EFF6FF]/35">
                       <td className="px-4 py-3.5">
                         <div className="font-semibold text-slate-900">{dc.title}</div>
-                        <div className="tabular-nums mt-0.5 text-xs font-semibold text-[#001B71]">
+                        <div className="tabular-nums mt-0.5 text-xs font-semibold text-[#1E3A8A]">
                           {dc.sgiCode} <span className="font-normal text-slate-500">· Creación: {dc.createdAt}</span>
                         </div>
                       </td>
@@ -956,12 +976,12 @@ export default function JobDescriptionsModule({
                         <div className="text-[13px] font-medium text-slate-800">{dc.gerenciaName}</div>
                         <div className="text-xs text-slate-500">{dc.level} · {dc.sede}</div>
                       </td>
-                      <td className="tabular-nums px-4 py-3.5 font-bold text-[#001B71]">{dc.version}</td>
+                      <td className="tabular-nums px-4 py-3.5 font-bold text-[#1E3A8A]">{dc.version}</td>
                       <td className="px-4 py-3.5">
                         <div className="flex flex-col items-start gap-1">
                           <StatusBadge status={dc.status} />
                           {managerGrant && (
-                            <span className="tabular-nums inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
+                            <span className="tabular-nums inline-flex items-center gap-1 rounded-full border border-[#DDD6FE] bg-[#F5F3FF] px-2 py-0.5 text-[11px] font-semibold text-[#6D28D9]">
                               <Clock size={11} /> Edición ({formatRemainingTime(managerGrant.expiresAt)})
                             </span>
                           )}
@@ -969,16 +989,16 @@ export default function JobDescriptionsModule({
                       </td>
                       <td className="tabular-nums px-4 py-3.5 text-xs">
                         <div>Aprob.: <strong>{dc.validatedAt ?? 'Pendiente'}</strong></div>
-                        <div className="mt-0.5 text-slate-600">Ocupantes: <strong>{signedCount}/{occTotal}</strong></div>
+                        <div className="mt-0.5 text-slate-600">Ocupantes: <strong className={signedCount === occTotal && occTotal > 0 ? 'text-[#047857]' : ''}>{signedCount}/{occTotal}</strong></div>
                       </td>
                       <td className="px-4 py-3.5">
                         <div className="flex gap-1.5">
-                          <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0F4C81] px-3 text-xs font-medium text-white hover:bg-[#0B3A63]" onClick={() => setSelectedDcId(dc.id)}>
+                          <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 text-xs font-semibold text-white transition hover:bg-[#1E3A8A]" onClick={() => setSelectedDcId(dc.id)}>
                             {isAdmin || managerGrant ? <Edit3 size={13} /> : <Eye size={13} />}
                             {isAdmin || managerGrant ? 'Abrir' : 'Ver'}
                           </button>
                           {permissions.canDownloadFiles && (
-                            <button type="button" className="inline-flex h-8 items-center rounded-lg border border-slate-300 bg-white px-2.5 text-slate-700 hover:bg-slate-50" onClick={() => exportDCToPdf(dc, permissions)} title="Descargar PDF oficial">
+                            <button type="button" className="inline-flex h-8 items-center rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-2.5 text-[#047857] transition hover:bg-[#D1FAE5]" onClick={() => exportDCToPdf(dc, permissions)} title="Descargar PDF oficial">
                               <Download size={13} />
                             </button>
                           )}
