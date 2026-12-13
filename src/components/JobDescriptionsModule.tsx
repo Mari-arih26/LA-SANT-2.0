@@ -20,6 +20,8 @@ import {
   Search,
   Archive,
   HelpCircle,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import StatusBadge from './StatusBadge';
@@ -118,6 +120,7 @@ export default function JobDescriptionsModule({
   const [aiResult, setAiResult] = useState<AIDraftResult | null>(null);
   const [signAction, setSignAction] = useState<'manager' | 'employee' | null>(null);
   const [exportingDoc, setExportingDoc] = useState<'docx' | 'pdf' | null>(null);
+  const [widePreview, setWidePreview] = useState(false);
 
   useEffect(() => {
     if (initialSelectedDcId) {
@@ -297,6 +300,20 @@ export default function JobDescriptionsModule({
             <button
               type="button"
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
+                widePreview
+                  ? 'bg-[#1E3A8A] text-white hover:bg-[#1D4ED8]'
+                  : 'border border-[#DBEAFE] bg-white text-[#1E3A8A] hover:bg-[#EFF6FF]'
+              }`}
+              onClick={() => setWidePreview((v) => !v)}
+              title="Ampliar vista previa del documento sin recortes"
+            >
+              {widePreview ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              {widePreview ? 'Mostrar panel lateral' : 'Vista amplia'}
+            </button>
+
+            <button
+              type="button"
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
                 showAutoayuda
                   ? 'bg-[#6D28D9] text-white hover:bg-[#5B21B6]'
                   : 'border border-[#DDD6FE] bg-[#F5F3FF] text-[#6D28D9] hover:bg-[#EDE9FE]'
@@ -385,8 +402,12 @@ export default function JobDescriptionsModule({
             </div>
           ))}
 
-        {/* VISTA DIVIDIDA: HOJA CARTA OFICIAL + PANEL DE CONTROL */}
-        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_370px]">
+        {/* VISTA DIVIDIDA / VISTA AMPLIA: HOJA CARTA OFICIAL + PANEL DE CONTROL */}
+        <div
+          className={`grid grid-cols-1 items-start gap-6 ${
+            widePreview ? 'mx-auto w-full max-w-5xl' : 'xl:grid-cols-[minmax(0,1fr)_340px]'
+          }`}
+        >
           <article className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
             {/* Membrete oficial E-G-GH-015#1 v.1 */}
             <div className="grid grid-cols-1 border-b-2 border-[#1E3A8A] md:grid-cols-[200px_1fr_210px]">
@@ -729,6 +750,7 @@ export default function JobDescriptionsModule({
           </article>
 
           {/* PANEL LATERAL DE CONTROL, IA Y CAMBIOS DE GERENTES */}
+          {!widePreview && (
           <aside className="no-print sticky top-20 flex flex-col gap-4">
             <div className="flex flex-col gap-3 rounded-xl border border-[#DBEAFE] bg-white p-5 shadow-2xs">
               <div className="flex items-center gap-1.5 text-sm font-bold text-[#1E3A8A]">
@@ -844,6 +866,7 @@ export default function JobDescriptionsModule({
               </div>
             )}
           </aside>
+          )}
         </div>
 
         <SignatureModal

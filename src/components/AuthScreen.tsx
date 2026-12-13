@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, Mail, ArrowRight, KeyRound, ShieldCheck, CheckCircle2, AlertCircle, Database } from 'lucide-react';
+import { Lock, Mail, ArrowRight, KeyRound, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import { DEMO_USERS } from '../data/seedData';
 import { ROLE_META } from '../utils/rbac';
@@ -83,8 +83,8 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
         <div className="grid grid-cols-2 gap-4 border-t border-white/15 pt-6">
           <div>
-            <div className="text-xs text-white/70">Arquitectura Cloud</div>
-            <div className="mt-1 text-sm font-semibold">Firebase Auth · Firestore · Storage</div>
+            <div className="text-xs text-white/70">Plataforma Corporativa</div>
+            <div className="mt-1 text-sm font-semibold">LA-SANT-2.0 · Gestión Humana SGI</div>
           </div>
           <div>
             <div className="text-xs text-white/70">Cumplimiento Farmacéutico</div>
@@ -94,43 +94,37 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
       </section>
 
       {/* Formulario de acceso */}
-      <section className="flex items-center justify-center p-6 sm:p-9">
-        <div className="w-full max-w-[470px] rounded-xl border border-slate-200 bg-white p-7 shadow-sm">
-          <div className="mb-5 flex items-center justify-between gap-2">
+      <section className="flex items-center justify-center p-5 sm:p-7">
+        <div className="w-full max-w-[470px] rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="mb-4 flex items-center justify-between gap-2">
             <LaSanteLogo />
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold ${
-                isFirebaseConfigured
-                  ? 'border-[#D1FAE5] bg-[#ECFDF5] text-[#047857]'
-                  : 'border-[#DBEAFE] bg-[#EFF6FF] text-[#1E3A8A]'
-              }`}
-            >
-              <Database size={12} /> {isFirebaseConfigured ? 'Firebase Cloud' : 'Demo Local Persistente'}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 py-0.5 text-[11.5px] font-bold tracking-wide text-[#6D28D9]">
+              <ShieldCheck size={12} /> LA-SANT-2.0
             </span>
           </div>
 
           {view === 'login' ? (
             <>
               <h2 className="text-lg font-bold text-[#1E3A8A]">Inicio de sesión corporativo</h2>
-              <p className="mt-1 mb-5 text-[13px] text-slate-600">
+              <p className="mt-1 mb-4 text-[13px] text-slate-600">
                 Ingrese con su correo electrónico institucional para acceder a su portal asignado por rol.
               </p>
 
               {error && (
-                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-red-200 bg-[#FEE2E2] px-3.5 py-2.5 text-[13px] text-[#B91C1C]">
+                <div className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-[#FEE2E2] px-3.5 py-2.5 text-[13px] text-[#B91C1C]">
                   <AlertCircle size={16} className="mt-0.5 shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
               {infoMessage && (
-                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3.5 py-2.5 text-[13px] text-[#047857]">
+                <div className="mb-3 flex items-start gap-2 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3.5 py-2.5 text-[13px] text-[#047857]">
                   <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
                   <span>{infoMessage}</span>
                 </div>
               )}
 
-              <form onSubmit={handleLogin} className="flex flex-col gap-3.5">
-                <div className="flex flex-col gap-1.5">
+              <form onSubmit={handleLogin} className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1">
                   <label className="text-xs font-semibold text-slate-800" htmlFor="login-email">
                     Correo electrónico corporativo
                   </label>
@@ -148,7 +142,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1">
                   <div className="flex items-center justify-between">
                     <label className="text-xs font-semibold text-slate-800" htmlFor="login-password">
                       Contraseña
@@ -193,7 +187,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             <>
               <h2 className="text-lg font-bold text-[#1E3A8A]">Recuperación y verificación de acceso</h2>
               <p className="mt-1 mb-5 text-[13px] text-slate-600">
-                Enviaremos un enlace seguro vía Firebase Authentication a su correo corporativo registrado.
+                Enviaremos un enlace seguro de restablecimiento a su correo corporativo registrado.
               </p>
               {error && (
                 <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-red-200 bg-[#FEE2E2] px-3.5 py-2.5 text-[13px] text-[#B91C1C]">
@@ -242,9 +236,9 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
           )}
 
           {!isFirebaseConfigured && (
-            <div className="mt-5 border-t border-slate-200 pt-4">
-              <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Perfiles de prueba rápida (5 Portales RBAC)
+            <div className="mt-4 border-t border-slate-200 pt-3.5">
+              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                Perfiles de acceso rápido (5 Portales RBAC)
               </div>
               <div className="flex flex-col gap-1.5">
                 {DEMO_USERS.map((u) => (
@@ -252,7 +246,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     key={u.uid}
                     type="button"
                     onClick={() => fillDemoUser(u)}
-                    className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-left transition ${
+                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition ${
                       email === u.email
                         ? 'border-[#DDD6FE] bg-[#F5F3FF]'
                         : 'border-slate-200 bg-slate-50 hover:border-[#DBEAFE] hover:bg-[#EFF6FF]/60'

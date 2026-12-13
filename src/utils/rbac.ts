@@ -129,7 +129,6 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
       'accesos-temporales',
       'repositorios',
       'auditoria',
-      'configuracion',
     ],
     canViewCI: true,
     canViewSalary: true,

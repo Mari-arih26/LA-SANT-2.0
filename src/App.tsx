@@ -11,7 +11,6 @@ import AiDatabaseSyncModule from './components/AiDatabaseSyncModule';
 import TempAccessModule, { type NewTempAccessInput } from './components/TempAccessModule';
 import RepositoriesModule from './components/RepositoriesModule';
 import AuditReportsModule from './components/AuditReportsModule';
-import FirebaseConfigModule from './components/FirebaseConfigModule';
 import {
   ROLES,
   ROLE_META,
@@ -22,7 +21,6 @@ import {
 import {
   loadAllCollections,
   saveLocalState,
-  resetLocalDemoState,
   restoreSavedSession,
   logoutSession,
   persistDocument,
@@ -965,16 +963,6 @@ export default function App() {
 
         {activeRoute === 'auditoria' && (
           <AuditReportsModule state={state} permissions={permissions} onOpenDC={handleOpenDC} onToast={showToast} />
-        )}
-
-        {activeRoute === 'configuracion' && (
-          <FirebaseConfigModule
-            onResetDemoData={() => {
-              const fresh = resetLocalDemoState();
-              setState(fresh);
-              showToast('Datos ficticios de demostración (modelo Libro6) restablecidos.');
-            }}
-          />
         )}
       </AppShell>
 

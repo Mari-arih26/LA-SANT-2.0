@@ -112,6 +112,7 @@ export default function OrgChartModule({
   const [showNewPosModal, setShowNewPosModal] = useState(false);
   const [editingSalary, setEditingSalary] = useState<SalaryOffer | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'svg' | 'png' | 'pdf' | null>(null);
+  const [zoomPct, setZoomPct] = useState<number>(100);
 
   const [newPosForm, setNewPosForm] = useState({
     code: '',
@@ -185,6 +186,7 @@ export default function OrgChartModule({
     employees: state.employees,
     viewMode,
     palette,
+    allGerencias: availableGerencias,
   };
 
   const handleExportPng = async () => {
@@ -215,7 +217,7 @@ export default function OrgChartModule({
     setExportingFormat('pdf');
     try {
       await exportOrgChartAsVisualPdf(exportParams, permissions);
-      onToast?.('Organigrama exportado como diagrama visual horizontal PDF (P-G-GH-013 v.3).');
+      onToast?.('Organigrama exportado en PDF horizontal (landscape) vectorial con membrete y firmas SGI.');
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'Error al exportar PDF.');
     } finally {
@@ -433,7 +435,7 @@ export default function OrgChartModule({
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3 text-[13px] font-semibold text-[#047857] transition hover:bg-[#D1FAE5] disabled:opacity-50"
                 onClick={handleExportVisualPdf}
               >
-                <FileDown size={15} /> {exportingFormat === 'pdf' ? 'Generando PDF...' : 'Diagrama PDF'}
+                <FileDown size={15} /> {exportingFormat === 'pdf' ? 'Generando PDF...' : 'PDF Horizontal'}
               </button>
             </>
           ) : (
@@ -446,65 +448,107 @@ export default function OrgChartModule({
 
       <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
         {/* Barra de controles */}
-        <div className="no-print flex flex-wrap items-center gap-2.5 border-b border-[#DBEAFE] bg-[#EFF6FF]/45 px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <Network size={15} className="text-[#1E3A8A]" />
+        <div className="no-print flex flex-wrap items-center justify-between gap-2.5 border-b border-[#DBEAFE] bg-[#EFF6FF]/45 px-5 py-3.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              <Network size={15} className="text-[#1E3A8A]" />
+              <select
+                className="w-80 rounded-lg border border-[#DBEAFE] bg-white px-3 py-2 text-[13px] font-semibold text-[#1E3A8A] focus:border-[#1D4ED8] focus:outline-none"
+                value={selectedGerenciaId}
+                onChange={(e) => {
+                  setSelectedGerenciaId(e.target.value);
+                  setSelectedPositionId(null);
+                  setCollapsedNodes({});
+                }}
+                aria-label="Seleccionar gerencia"
+              >
+                {!isManager && <option value="all">Estructura Corporativa Completa (8 Gerencias)</option>}
+                {availableGerencias.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.fullCode} — {g.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Eye size={14} className="text-[#6D28D9]" />
+              <select
+                className="w-68 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/60 px-2.5 py-2 text-[13px] font-medium text-[#6D28D9] focus:border-[#6D28D9] focus:bg-white focus:outline-none"
+                value={viewMode}
+                onChange={(e) => setViewMode(e.target.value as OrgViewMode)}
+                aria-label="Modo de visualización del organigrama"
+              >
+                {VIEW_MODES.map((m) => (
+                  <option key={m.id} value={m.id}>{m.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Palette size={14} className="text-[#6D28D9]" />
+              <select
+                className="w-48 rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#6D28D9] focus:outline-none"
+                value={palette}
+                onChange={(e) => setPalette(e.target.value as OrgPalette)}
+                aria-label="Paleta visual"
+              >
+                {PALETTES.map((p) => (
+                  <option key={p.id} value={p.id}>{p.label}</option>
+                ))}
+              </select>
+            </div>
+
             <select
-              className="w-80 rounded-lg border border-[#DBEAFE] bg-white px-3 py-2 text-[13px] font-semibold text-[#1E3A8A] focus:border-[#1D4ED8] focus:outline-none"
-              value={selectedGerenciaId}
-              onChange={(e) => {
-                setSelectedGerenciaId(e.target.value);
-                setSelectedPositionId(null);
-              }}
-              aria-label="Seleccionar gerencia"
+              className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#6D28D9] focus:outline-none"
+              value={cardStyle}
+              onChange={(e) => setCardStyle(e.target.value as OrgCardStyle)}
+              aria-label="Estilo de tarjeta"
             >
-              {!isManager && <option value="all">Estructura Corporativa Completa (8 Gerencias)</option>}
-              {availableGerencias.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.fullCode} — {g.name}
-                </option>
+              {CARD_STYLES.map((s) => (
+                <option key={s.id} value={s.id}>{s.label}</option>
               ))}
             </select>
           </div>
 
+          {/* Controles cómodos de zoom y despliegue sin recortes */}
           <div className="flex items-center gap-1.5">
-            <Eye size={14} className="text-[#6D28D9]" />
-            <select
-              className="w-68 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF]/60 px-2.5 py-2 text-[13px] font-medium text-[#6D28D9] focus:border-[#6D28D9] focus:bg-white focus:outline-none"
-              value={viewMode}
-              onChange={(e) => setViewMode(e.target.value as OrgViewMode)}
-              aria-label="Modo de visualización del organigrama"
-            >
-              {VIEW_MODES.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
-              ))}
-            </select>
+            <div className="inline-flex items-center overflow-hidden rounded-lg border border-[#DDD6FE] bg-white">
+              <button
+                type="button"
+                className="px-2.5 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-[#F5F3FF]"
+                onClick={() => setZoomPct((z) => Math.max(65, z - 10))}
+                title="Alejar vista"
+              >
+                −
+              </button>
+              <button
+                type="button"
+                className="tabular-nums border-x border-[#DDD6FE] px-2.5 py-1.5 text-xs font-semibold text-[#1E3A8A] hover:bg-[#EFF6FF]"
+                onClick={() => setZoomPct(100)}
+                title="Restablecer zoom al 100%"
+              >
+                {zoomPct}%
+              </button>
+              <button
+                type="button"
+                className="px-2.5 py-1.5 text-xs font-bold text-[#6D28D9] hover:bg-[#F5F3FF]"
+                onClick={() => setZoomPct((z) => Math.min(125, z + 10))}
+                title="Acercar vista"
+              >
+                +
+              </button>
+            </div>
+            {Object.values(collapsedNodes).some(Boolean) && (
+              <button
+                type="button"
+                className="inline-flex h-8 items-center rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-xs font-semibold text-[#6D28D9] hover:bg-[#EDE9FE]"
+                onClick={() => setCollapsedNodes({})}
+              >
+                Expandir todo
+              </button>
+            )}
           </div>
-
-          <div className="flex items-center gap-1.5">
-            <Palette size={14} className="text-[#6D28D9]" />
-            <select
-              className="w-48 rounded-lg border border-[#DDD6FE] bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#6D28D9] focus:outline-none"
-              value={palette}
-              onChange={(e) => setPalette(e.target.value as OrgPalette)}
-              aria-label="Paleta visual"
-            >
-              {PALETTES.map((p) => (
-                <option key={p.id} value={p.id}>{p.label}</option>
-              ))}
-            </select>
-          </div>
-
-          <select
-            className="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[13px] text-slate-800 focus:border-[#6D28D9] focus:outline-none"
-            value={cardStyle}
-            onChange={(e) => setCardStyle(e.target.value as OrgCardStyle)}
-            aria-label="Estilo de tarjeta"
-          >
-            {CARD_STYLES.map((s) => (
-              <option key={s.id} value={s.id}>{s.label}</option>
-            ))}
-          </select>
         </div>
 
         {/* Membrete oficial P-G-GH-013 §4.1 */}
@@ -573,8 +617,8 @@ export default function OrgChartModule({
           </div>
         )}
 
-        {/* Lienzo jerárquico */}
-        <div className={`min-h-[460px] overflow-x-auto px-6 py-8 ${activePalette.bg}`}>
+        {/* Lienzo jerárquico amplio y sin recortes */}
+        <div className={`min-h-[540px] overflow-x-auto px-6 py-8 ${activePalette.bg}`}>
           {treeRoots.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-12 text-slate-500">
               <Network size={36} className="text-slate-400" />
@@ -590,7 +634,7 @@ export default function OrgChartModule({
               )}
             </div>
           ) : (
-            <div className="org-tree">
+            <div className="org-tree" style={{ zoom: zoomPct / 100 }}>
               <ul>{treeRoots.map((root) => renderNode(root))}</ul>
             </div>
           )}

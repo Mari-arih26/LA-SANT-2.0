@@ -571,6 +571,7 @@ export interface OrgChartExportParams {
   employees: Employee[];
   viewMode: OrgViewMode;
   palette: OrgPalette;
+  allGerencias?: Gerencia[];
 }
 
 const PALETTE_THEMES: Record<
@@ -815,7 +816,7 @@ async function renderOrgChartToCanvas(params: OrgChartExportParams): Promise<HTM
 
     const subline = getNodeSubline(p, occ, viewMode);
     if (subline) {
-      ctx.fillStyle = occ.length === 0 ? (isTop ? '#FCA5A5' : '#DC2626') : isTop ? '#BBF7D0' : '#001B71';
+      ctx.fillStyle = occ.length === 0 ? (isTop ? '#FCA5A5' : '#DC2626') : isTop ? '#D1FAE5' : '#1E3A8A';
       ctx.font = 'bold 11px Arial, sans-serif';
       ctx.fillText(subline.slice(0, 34), pos.x + 12, pos.y + 75);
     }
@@ -882,7 +883,8 @@ export async function exportOrgChartAsSvg(params: OrgChartExportParams, permissi
       const kPos = coords.get(k.id);
       if (!kPos) continue;
       const dash = k.isAdvisory ? ' stroke-dasharray="6,4"' : '';
-      linesSvg.push(`<line x1="${kPos.x + nodeW / 2}" y1="${midY}" x2="${kPos.x + nodeW / 2}" y2="${kPos.y}" stroke="#64748B" stroke-width="1.8"${dash} />`);
+      const lineColor = k.isAdvisory ? '#7C3AED' : '#64748B';
+      linesSvg.push(`<line x1="${kPos.x + nodeW / 2}" y1="${midY}" x2="${kPos.x + nodeW / 2}" y2="${kPos.y}" stroke="${lineColor}" stroke-width="1.8"${dash} />`);
     }
   }
 
@@ -902,7 +904,7 @@ export async function exportOrgChartAsSvg(params: OrgChartExportParams, permissi
         ${!isTop ? `<rect x="${pos.x}" y="${pos.y}" width="${nodeW}" height="4.5" fill="${occ.length === 0 ? '#DC2626' : colors.accent}" />` : ''}
         <text x="${pos.x + 12}" y="${pos.y + 20}" font-family="Arial, sans-serif" font-size="9.5" font-weight="700" fill="${isTop ? '#CBD5E1' : '#64748B'}">${esc(p.code)} · ${esc(p.level.toUpperCase())}</text>
         <text x="${pos.x + 12}" y="${pos.y + 44}" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="${isTop ? '#FFFFFF' : '#0F172A'}">${esc(titleText)}</text>
-        ${subline ? `<text x="${pos.x + 12}" y="${pos.y + 72}" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="${occ.length === 0 ? (isTop ? '#FCA5A5' : '#DC2626') : isTop ? '#BBF7D0' : '#001B71'}">${esc(subline.slice(0, 34))}</text>` : ''}
+        ${subline ? `<text x="${pos.x + 12}" y="${pos.y + 72}" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="${occ.length === 0 ? (isTop ? '#FCA5A5' : '#DC2626') : isTop ? '#D1FAE5' : '#1E3A8A'}">${esc(subline.slice(0, 34))}</text>` : ''}
       </g>`;
     })
     .join('\n');
@@ -939,21 +941,563 @@ export async function exportOrgChartAsPng(params: OrgChartExportParams, permissi
   }, 'image/png');
 }
 
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ];
+}
+
+interface PdfTreeGeometry {
+  roots: Position[];
+  childrenMap: Map<string, Position[]>;
+  widths: Map<string, number>;
+  coords: Map<string, { x: number; y: number; levelIdx: number }>;
+  nodeW: number;
+  nodeH: number;
+  hGap: number;
+  vGap: number;
+  treeW: number;
+  treeH: number;
+}
+
+function computePdfTreeGeometry(positions: Position[]): PdfTreeGeometry {
+  const posIds = new Set(positions.map((p) => p.id));
+  const childrenMap = new Map<string, Position[]>();
+  const roots: Position[] = [];
+  for (const p of positions) {
+    if (!p.parentId || !posIds.has(p.parentId)) {
+      roots.push(p);
+    } else {
+      const list = childrenMap.get(p.parentId) ?? [];
+      list.push(p);
+      childrenMap.set(p.parentId, list);
+    }
+  }
+
+  const nodeW = 54;
+  const nodeH = 22;
+  const hGap = 6.5;
+  const vGap = 12.5;
+
+  const widths = new Map<string, number>();
+  const calcWidth = (node: Position): number => {
+    const kids = childrenMap.get(node.id) ?? [];
+    if (kids.length === 0) {
+      widths.set(node.id, nodeW);
+      return nodeW;
+    }
+    const totalKids = kids.reduce((acc, k) => acc + calcWidth(k), 0) + (kids.length - 1) * hGap;
+    const w = Math.max(nodeW, totalKids);
+    widths.set(node.id, w);
+    return w;
+  };
+
+  const treeW = Math.max(
+    nodeW,
+    roots.reduce((acc, r) => acc + calcWidth(r), 0) + Math.max(0, roots.length - 1) * hGap
+  );
+
+  const getDepth = (node: Position, d = 1): number => {
+    const kids = childrenMap.get(node.id) ?? [];
+    if (!kids.length) return d;
+    return Math.max(...kids.map((k) => getDepth(k, d + 1)));
+  };
+  const maxDepth = roots.length ? Math.max(...roots.map((r) => getDepth(r))) : 1;
+  const treeH = maxDepth * nodeH + Math.max(0, maxDepth - 1) * vGap;
+
+  const coords = new Map<string, { x: number; y: number; levelIdx: number }>();
+  const layoutNode = (node: Position, startX: number, levelIdx: number) => {
+    const subW = widths.get(node.id) ?? nodeW;
+    const x = startX + subW / 2 - nodeW / 2;
+    const y = levelIdx * (nodeH + vGap);
+    coords.set(node.id, { x, y, levelIdx });
+
+    const kids = childrenMap.get(node.id) ?? [];
+    let curX = startX;
+    const kidsTotal = kids.reduce((a, k) => a + (widths.get(k.id) ?? nodeW), 0) + Math.max(0, kids.length - 1) * hGap;
+    if (kidsTotal < subW) curX += (subW - kidsTotal) / 2;
+    for (const k of kids) {
+      layoutNode(k, curX, levelIdx + 1);
+      curX += (widths.get(k.id) ?? nodeW) + hGap;
+    }
+  };
+
+  let curRootX = 0;
+  for (const r of roots) {
+    layoutNode(r, curRootX, 0);
+    curRootX += (widths.get(r.id) ?? nodeW) + hGap;
+  }
+
+  return { roots, childrenMap, widths, coords, nodeW, nodeH, hGap, vGap, treeW, treeH };
+}
+
+function collectSubtreePositions(root: Position, childrenMap: Map<string, Position[]>): Position[] {
+  const result: Position[] = [root];
+  const kids = childrenMap.get(root.id) ?? [];
+  for (const k of kids) {
+    result.push(...collectSubtreePositions(k, childrenMap));
+  }
+  return result;
+}
+
+/**
+ * Divide limpiamente organigramas muy anchos en páginas horizontales por ramas completas,
+ * evitando deformar tarjetas, cortar cajas o reducir textos a tamaños ilegibles.
+ */
+function partitionPositionsForLandscapePages(positions: Position[], maxLogicalW: number): Position[][] {
+  if (positions.length === 0) return [[]];
+  const geom = computePdfTreeGeometry(positions);
+  if (geom.treeW <= maxLogicalW) return [positions];
+
+  const pages: Position[][] = [];
+
+  if (geom.roots.length > 1) {
+    let bucket: Position[] = [];
+    let bucketW = 0;
+    for (const r of geom.roots) {
+      const rw = geom.widths.get(r.id) ?? geom.nodeW;
+      const needed = bucket.length === 0 ? rw : bucketW + geom.hGap + rw;
+      if (bucket.length > 0 && needed > maxLogicalW) {
+        pages.push(bucket);
+        bucket = collectSubtreePositions(r, geom.childrenMap);
+        bucketW = rw;
+      } else {
+        bucket.push(...collectSubtreePositions(r, geom.childrenMap));
+        bucketW = needed;
+      }
+    }
+    if (bucket.length > 0) pages.push(bucket);
+    return pages;
+  }
+
+  const singleRoot = geom.roots[0];
+  const level1Kids = geom.childrenMap.get(singleRoot.id) ?? [];
+  if (level1Kids.length <= 1) return [positions];
+
+  let currentKids: Position[] = [];
+  let currentW = 0;
+  for (const kid of level1Kids) {
+    const kw = geom.widths.get(kid.id) ?? geom.nodeW;
+    const needed = currentKids.length === 0 ? kw : currentW + geom.hGap + kw;
+    if (currentKids.length > 0 && needed > maxLogicalW) {
+      const pageNodes: Position[] = [singleRoot];
+      currentKids.forEach((ck) => pageNodes.push(...collectSubtreePositions(ck, geom.childrenMap)));
+      pages.push(pageNodes);
+      currentKids = [kid];
+      currentW = kw;
+    } else {
+      currentKids.push(kid);
+      currentW = needed;
+    }
+  }
+  if (currentKids.length > 0) {
+    const pageNodes: Position[] = [singleRoot];
+    currentKids.forEach((ck) => pageNodes.push(...collectSubtreePositions(ck, geom.childrenMap)));
+    pages.push(pageNodes);
+  }
+  return pages.length > 0 ? pages : [positions];
+}
+
+interface LandscapeOrgPageSpec {
+  gerencia: Gerencia | null;
+  positions: Position[];
+  sectionIdx: number;
+  sectionTotal: number;
+}
+
+/**
+ * Exporta el Organigrama SIEMPRE en orientación HORIZONTAL (landscape) vectorial,
+ * con encabezado y pie a escala legible fija, márgenes equilibrados, tarjetas sin
+ * deformación (escala uniforme 1:1) y división limpia por gerencias o ramas si es amplio.
+ */
 export async function exportOrgChartAsVisualPdf(params: OrgChartExportParams, permissions: RolePermissions): Promise<void> {
   assertDownloadAllowed(permissions);
-  const canvas = await renderOrgChartToCanvas(params);
-  const imgData = canvas.toDataURL('image/png');
+  const { gerencia, positions, employees, viewMode, palette, allGerencias } = params;
+  const { dataUrl: logoDataUrl, img: logoImg } = await loadOfficialLogo();
+  const colors = PALETTE_THEMES[palette];
+
+  // Carta horizontal (279.4 x 215.9 mm) con márgenes equilibrados
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'letter' });
   const pageW = pdf.internal.pageSize.getWidth();
   const pageH = pdf.internal.pageSize.getHeight();
-  const margin = 8;
-  const maxW = pageW - margin * 2;
-  const maxH = pageH - margin * 2;
-  const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
-  const drawW = canvas.width * ratio;
-  const drawH = canvas.height * ratio;
-  pdf.addImage(imgData, 'PNG', (pageW - drawW) / 2, (pageH - drawH) / 2, drawW, drawH);
-  pdf.save(`Organigrama_Diagrama_${params.gerencia?.fullCode ?? 'O-GG-CORPORATIVO'}.pdf`);
+  const marginX = 11;
+  const marginTop = 9.5;
+  const marginBottom = 9.5;
+  const contentW = pageW - marginX * 2; // ~257.4 mm
+
+  const headerH = 22.5;
+  const legendY = marginTop + headerH + 3.6;
+  const diagramTop = legendY + 3.4;
+  const footerH = 19.5;
+  const footerY = pageH - marginBottom - footerH;
+  const diagramBottom = footerY - 3.5;
+  const availW = contentW - 6; // ~251.4 mm padding interno del lienzo
+  const availH = diagramBottom - diagramTop - 6; // ~136 mm
+
+  // Ancho lógico máximo por página para mantener una escala mínima legible (>= 0.68)
+  const MIN_READABLE_SCALE = 0.68;
+  const maxLogicalW = availW / MIN_READABLE_SCALE;
+
+  // Si se exporta toda la estructura (8 gerencias), se genera 1+ páginas horizontales limpias por gerencia
+  const pageSpecs: LandscapeOrgPageSpec[] = [];
+  if (!gerencia && allGerencias && allGerencias.length > 0) {
+    for (const g of allGerencias) {
+      const gPositions = positions.filter((p) => p.gerenciaId === g.id);
+      if (gPositions.length === 0) continue;
+      const chunks = partitionPositionsForLandscapePages(gPositions, maxLogicalW);
+      chunks.forEach((chunk, idx) => {
+        pageSpecs.push({ gerencia: g, positions: chunk, sectionIdx: idx + 1, sectionTotal: chunks.length });
+      });
+    }
+  } else {
+    const chunks = partitionPositionsForLandscapePages(positions, maxLogicalW);
+    chunks.forEach((chunk, idx) => {
+      pageSpecs.push({ gerencia, positions: chunk, sectionIdx: idx + 1, sectionTotal: chunks.length });
+    });
+  }
+
+  if (pageSpecs.length === 0) {
+    pageSpecs.push({ gerencia, positions: [], sectionIdx: 1, sectionTotal: 1 });
+  }
+
+  const headerRgb = hexToRgb(colors.header);
+  const accentRgb = hexToRgb(colors.accent);
+  const topFillRgb = hexToRgb(colors.topFill);
+  const borderRgb = hexToRgb(colors.nodeBorder);
+  const bgRgb = hexToRgb(colors.bg);
+  const totalPages = pageSpecs.length;
+  const generatedLabel = new Date().toLocaleDateString('es-VE');
+
+  const viewModeLabel =
+    viewMode === 'title_only'
+      ? 'Vista: Solo nombre del cargo'
+      : viewMode === 'title_count'
+      ? 'Vista: Cargo + cantidad de ocupantes'
+      : 'Vista: Ocupante gerencial / cantidad subordinados';
+
+  pageSpecs.forEach((spec, pageIndex) => {
+    if (pageIndex > 0) pdf.addPage('letter', 'landscape');
+    const g = spec.gerencia;
+    const isObsolete = Boolean(g && (g.status.toLowerCase().includes('obsoleto') || g.name.includes('OBSOLETO')));
+
+    // Fondo blanco limpio de hoja
+    pdf.setFillColor(255, 255, 255);
+    pdf.rect(0, 0, pageW, pageH, 'F');
+
+    // === ENCABEZADO CORPORATIVO (ESCALA FIJA LEGIBLE) ===
+    pdf.setFillColor(255, 255, 255);
+    pdf.setDrawColor(219, 234, 254);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(marginX, marginTop, contentW, headerH, 2, 2, 'FD');
+
+    // Barra de acento inferior del membrete
+    pdf.setFillColor(...headerRgb);
+    pdf.rect(marginX, marginTop + headerH - 1.1, contentW, 1.1, 'F');
+
+    // Logo oficial manteniendo proporción exacta (sin estirar)
+    if (logoDataUrl) {
+      const natW = logoImg?.naturalWidth || 420;
+      const natH = logoImg?.naturalHeight || 100;
+      const maxLogoW = 38;
+      const maxLogoH = 11.5;
+      const logoScale = Math.min(maxLogoW / natW, maxLogoH / natH);
+      const lw = natW * logoScale;
+      const lh = natH * logoScale;
+      pdf.addImage(logoDataUrl, 'PNG', marginX + 4, marginTop + (headerH - lh) / 2 - 0.5, lw, lh);
+    }
+
+    // Título central del organigrama
+    const centerX = marginX + contentW / 2 + 4;
+    const rawTitle = `ORGANIGRAMA: ${(g?.name ?? 'ESTRUCTURA CORPORATIVA GENERAL').toUpperCase()}`;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(rawTitle.length > 62 ? 9.5 : 10.8);
+    pdf.setTextColor(...headerRgb);
+    const titleLines = pdf.splitTextToSize(rawTitle, 134) as string[];
+    pdf.text(titleLines.slice(0, 2), centerX, titleLines.length > 1 ? marginTop + 7.5 : marginTop + 9.5, { align: 'center' });
+
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.6);
+    pdf.setTextColor(71, 85, 105);
+    const subtitle = `Laboratorios La Santé C.A. · ${g?.sede ?? 'Caracas, Venezuela'} · Procedimiento P-G-GH-013 v.3${
+      spec.sectionTotal > 1 ? ` · Sección ${spec.sectionIdx} de ${spec.sectionTotal}` : ''
+    }`;
+    pdf.text(subtitle, centerX, marginTop + 17.5, { align: 'center' });
+
+    // Metadatos derechos (código, vigencia, estatus y página)
+    const rightX = marginX + contentW - 4;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(8.8);
+    pdf.setTextColor(...headerRgb);
+    pdf.text(`Código: ${g?.fullCode ?? 'O-GG-CORPORATIVO'}`, rightX, marginTop + 7.5, { align: 'right' });
+
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.4);
+    pdf.setTextColor(71, 85, 105);
+    pdf.text(`Vigencia: ${g?.effectiveDate ?? generatedLabel}`, rightX, marginTop + 12.2, { align: 'right' });
+
+    const statusBadgeText = isObsolete ? 'SELLO OBSOLETO' : `${g?.status ?? 'Vigente'} · Pág. ${pageIndex + 1}/${totalPages}`;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.1);
+    if (isObsolete) {
+      pdf.setTextColor(185, 28, 28);
+    } else if ((g?.status ?? '').toLowerCase().includes('vigente')) {
+      pdf.setTextColor(4, 120, 87);
+    } else {
+      pdf.setTextColor(180, 83, 9);
+    }
+    pdf.text(statusBadgeText, rightX, marginTop + 17.2, { align: 'right' });
+
+    // === LEYENDA DE CONECTORES Y MODO ===
+    pdf.setDrawColor(100, 116, 139);
+    pdf.setLineWidth(0.45);
+    pdf.setLineDashPattern([], 0);
+    pdf.line(marginX + 2, legendY - 1, marginX + 9, legendY - 1);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7);
+    pdf.setTextColor(71, 85, 105);
+    pdf.text('Subordinación directa', marginX + 11, legendY);
+
+    pdf.setDrawColor(124, 58, 237);
+    pdf.setLineDashPattern([1.6, 1.1], 0);
+    pdf.line(marginX + 44, legendY - 1, marginX + 51, legendY - 1);
+    pdf.setLineDashPattern([], 0);
+    pdf.setTextColor(109, 40, 217);
+    pdf.text('Asesoría / Staff', marginX + 53, legendY);
+
+    pdf.setFillColor(220, 38, 38);
+    pdf.rect(marginX + 79, legendY - 2.3, 3.2, 2.2, 'F');
+    pdf.setTextColor(185, 28, 28);
+    pdf.text('Cargo vacante', marginX + 84, legendY);
+
+    pdf.setTextColor(71, 85, 105);
+    pdf.text(viewModeLabel, rightX, legendY, { align: 'right' });
+
+    // === LIENZO DEL DIAGRAMA (MARCO LIMPIO SIN DEFORMACIÓN) ===
+    pdf.setFillColor(...bgRgb);
+    pdf.setDrawColor(226, 232, 240);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(marginX, diagramTop, contentW, diagramBottom - diagramTop, 2.5, 2.5, 'FD');
+
+    if (spec.positions.length > 0) {
+      const geom = computePdfTreeGeometry(spec.positions);
+      // Escala estrictamente uniforme (1:1 X/Y) para evitar cajas estiradas o aplastadas
+      const scale = Math.min(1.0, availW / geom.treeW, availH / geom.treeH);
+      const drawW = geom.treeW * scale;
+      const drawH = geom.treeH * scale;
+      const ox = marginX + (contentW - drawW) / 2;
+      const oy = diagramTop + (diagramBottom - diagramTop - drawH) / 2;
+
+      const sNodeW = geom.nodeW * scale;
+      const sNodeH = geom.nodeH * scale;
+      const sVGap = geom.vGap * scale;
+
+      // 1) Líneas de conexión ortogonales vectoriales
+      for (const [parentId, kids] of geom.childrenMap.entries()) {
+        const pPos = geom.coords.get(parentId);
+        if (!pPos || kids.length === 0) continue;
+        const px = ox + pPos.x * scale + sNodeW / 2;
+        const py = oy + pPos.y * scale + sNodeH;
+        const midY = py + sVGap / 2;
+
+        pdf.setDrawColor(100, 116, 139);
+        pdf.setLineWidth(Math.max(0.32, 0.45 * scale));
+        pdf.setLineDashPattern([], 0);
+        pdf.line(px, py, px, midY);
+
+        const firstK = geom.coords.get(kids[0].id);
+        const lastK = geom.coords.get(kids[kids.length - 1].id);
+        if (firstK && lastK && kids.length > 1) {
+          pdf.line(ox + firstK.x * scale + sNodeW / 2, midY, ox + lastK.x * scale + sNodeW / 2, midY);
+        }
+
+        for (const k of kids) {
+          const kPos = geom.coords.get(k.id);
+          if (!kPos) continue;
+          const kx = ox + kPos.x * scale + sNodeW / 2;
+          const ky = oy + kPos.y * scale;
+          if (k.isAdvisory) {
+            pdf.setDrawColor(124, 58, 237);
+            pdf.setLineDashPattern([1.8 * scale, 1.2 * scale], 0);
+          } else {
+            pdf.setDrawColor(100, 116, 139);
+            pdf.setLineDashPattern([], 0);
+          }
+          pdf.line(kx, midY, kx, ky);
+        }
+      }
+      pdf.setLineDashPattern([], 0);
+
+      // 2) Tarjetas vectoriales proporcionales con tipografía nítida
+      const codeFontPt = Math.max(5.3, Math.min(6.4, 6.2 * scale));
+      const titleFontPt = Math.max(6.8, Math.min(8.5, 8.2 * scale));
+      const subFontPt = Math.max(6.0, Math.min(7.4, 7.2 * scale));
+      const padX = Math.max(2.0, 2.8 * scale);
+
+      for (const p of spec.positions) {
+        const pos = geom.coords.get(p.id);
+        if (!pos) continue;
+        const occ = employees.filter((e) => e.positionId === p.id);
+        const isTop = isManagerialLevel(p.level);
+        const x = ox + pos.x * scale;
+        const y = oy + pos.y * scale;
+
+        if (isTop) {
+          pdf.setFillColor(...topFillRgb);
+          pdf.setDrawColor(...topFillRgb);
+        } else {
+          pdf.setFillColor(255, 255, 255);
+          if (p.isAdvisory) {
+            pdf.setDrawColor(124, 58, 237);
+          } else {
+            pdf.setDrawColor(...borderRgb);
+          }
+        }
+
+        pdf.setLineWidth(p.isAdvisory ? 0.55 : 0.35);
+        pdf.setLineDashPattern(p.isAdvisory ? [1.8 * scale, 1.2 * scale] : [], 0);
+        pdf.roundedRect(x, y, sNodeW, sNodeH, 1.8 * scale, 1.8 * scale, 'FD');
+        pdf.setLineDashPattern([], 0);
+
+        // Franja superior de color en cargos no gerenciales
+        if (!isTop) {
+          if (occ.length === 0) {
+            pdf.setFillColor(220, 38, 38);
+          } else {
+            pdf.setFillColor(...accentRgb);
+          }
+          pdf.rect(x + 0.3, y + 0.25, sNodeW - 0.6, Math.max(0.9, 1.25 * scale), 'F');
+        }
+
+        // Línea superior: código y nivel
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(codeFontPt);
+        if (isTop) {
+          pdf.setTextColor(219, 234, 254);
+        } else {
+          pdf.setTextColor(100, 116, 139);
+        }
+        const metaText = `${p.code}${p.isAdvisory ? ' · ASESORÍA' : ''}`;
+        const fittedMeta = (pdf.splitTextToSize(metaText, sNodeW - padX * 2) as string[])[0] ?? metaText;
+        pdf.text(fittedMeta, x + padX, y + 4.8 * scale);
+
+        // Denominación oficial del cargo (máx. 2 líneas limpias)
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(titleFontPt);
+        if (isTop) {
+          pdf.setTextColor(255, 255, 255);
+        } else {
+          pdf.setTextColor(15, 23, 42);
+        }
+        const wrappedTitle = pdf.splitTextToSize(p.title, sNodeW - padX * 2) as string[];
+        const displayTitle = wrappedTitle.slice(0, 2);
+        if (wrappedTitle.length > 2 && displayTitle[1].length > 3) {
+          displayTitle[1] = `${displayTitle[1].slice(0, -1)}…`;
+        }
+        pdf.text(displayTitle, x + padX, y + 9.4 * scale, { lineHeightFactor: 1.15 });
+
+        // Sub-línea de ocupante / conteo según modo de vista seleccionado
+        const subline = getNodeSubline(p, occ, viewMode);
+        if (subline) {
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(subFontPt);
+          if (occ.length === 0) {
+            pdf.setTextColor(isTop ? 254 : 185, isTop ? 202 : 28, isTop ? 202 : 28);
+          } else if (isTop) {
+            pdf.setTextColor(209, 250, 229);
+          } else {
+            pdf.setTextColor(30, 58, 138);
+          }
+          const fittedSub = (pdf.splitTextToSize(subline, sNodeW - padX * 2) as string[])[0] ?? subline;
+          pdf.text(fittedSub, x + padX, y + sNodeH - 3.0 * scale);
+        }
+      }
+    } else {
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(10);
+      pdf.setTextColor(100, 116, 139);
+      pdf.text('Sin cargos registrados en esta gerencia.', marginX + contentW / 2, diagramTop + 65, { align: 'center' });
+    }
+
+    // === PIE OFICIAL DE REVISIÓN Y APROBACIÓN (P-G-GH-013) ===
+    pdf.setFillColor(248, 250, 252);
+    pdf.setDrawColor(203, 213, 225);
+    pdf.setLineWidth(0.35);
+    pdf.roundedRect(marginX, footerY, contentW, footerH, 2, 2, 'FD');
+
+    const col1W = contentW * 0.42;
+    const col2W = contentW * 0.36;
+    pdf.line(marginX + col1W, footerY, marginX + col1W, footerY + footerH);
+    pdf.line(marginX + col1W + col2W, footerY, marginX + col1W + col2W, footerY + footerH);
+
+    // Columna 1: Revisado por (Gerente del Área)
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.2);
+    pdf.setTextColor(...headerRgb);
+    pdf.text('REVISADO POR (GERENTE DEL ÁREA):', marginX + 3.5, footerY + 5);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.8);
+    pdf.setTextColor(15, 23, 42);
+    const revBy = g?.managerValidation.validated
+      ? g.managerValidation.validatedBy ?? g.managerName
+      : `${g?.managerName ?? 'Gerente del Área'} (Pendiente firma)`;
+    pdf.text(revBy, marginX + 3.5, footerY + 10.2);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(6.8);
+    pdf.setTextColor(71, 85, 105);
+    const revMeta = g?.managerValidation.validated
+      ? `Fecha: ${new Date(g.managerValidation.validatedAt ?? '').toLocaleDateString('es-VE')} · Sello: ${g.managerValidation.verificationHash ?? 'SGI-OK'}`
+      : 'Firma digital requerida conforme a P-G-GH-013 v.3';
+    pdf.text(revMeta, marginX + 3.5, footerY + 15);
+
+    if (g?.managerValidation.validated && g.managerValidation.signatureDataUrl) {
+      try {
+        pdf.addImage(g.managerValidation.signatureDataUrl, 'PNG', marginX + col1W - 28, footerY + 4, 24, 11);
+      } catch {
+        // Ignorar si no es una imagen embebible
+      }
+    }
+
+    // Columna 2: Aprobado por (Gestión Humana)
+    const c2X = marginX + col1W + 3.5;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.2);
+    pdf.setTextColor(...headerRgb);
+    pdf.text('APROBADO POR (GESTIÓN HUMANA):', c2X, footerY + 5);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.8);
+    pdf.setTextColor(15, 23, 42);
+    const appBy = g?.ghApproval?.approved
+      ? g.ghApproval.approvedBy ?? 'Gerente de Gestión Humana'
+      : 'Gerente de Gestión Humana (Pendiente publicación)';
+    pdf.text(appBy, c2X, footerY + 10.2);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(6.8);
+    pdf.setTextColor(71, 85, 105);
+    const appMeta = g?.ghApproval?.approved && g.ghApproval.approvedAt
+      ? `Aprobación oficial: ${new Date(g.ghApproval.approvedAt).toLocaleDateString('es-VE')}`
+      : 'Emisión oficial controlada bajo SGI';
+    pdf.text(appMeta, c2X, footerY + 15);
+
+    // Columna 3: Control Documental SGI
+    const c3X = marginX + col1W + col2W + 3.5;
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.2);
+    pdf.setTextColor(...headerRgb);
+    pdf.text('CONTROL DOCUMENTAL SGI', c3X, footerY + 5);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(15, 23, 42);
+    pdf.text(g?.footerCode ?? 'E-O-GH-v.1-p1v.0', c3X, footerY + 10.2);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(6.8);
+    pdf.setTextColor(71, 85, 105);
+    pdf.text(`Página ${pageIndex + 1} de ${totalPages} · ${generatedLabel}`, c3X, footerY + 15);
+  });
+
+  pdf.save(`Organigrama_Horizontal_${gerencia?.fullCode ?? 'O-GG-CORPORATIVO'}.pdf`);
 }
 
 export async function exportHistoricalOrgPdf(
