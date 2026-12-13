@@ -1,0 +1,61 @@
+name: Deploy to Firebase Hosting (mvp-la-sante)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-hosting-live
+  cancel-in-progress: false
+
+jobs:
+  build_and_deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validar secretos requeridos de Firebase
+        env:
+          HAS_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY != '' }}
+          HAS_SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MVP_LA_SANTE != '' }}
+        run: |
+          if [ "$HAS_API_KEY" != "true" ]; then
+            echo "::error::Falta el secreto VITE_FIREBASE_API_KEY en Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+          if [ "$HAS_SA" != "true" ]; then
+            echo "::error::Falta el secreto FIREBASE_SERVICE_ACCOUNT_MVP_LA_SANTE en Settings → Secrets and variables → Actions."
+            exit 1
+          fi
+
+      - name: Instalar dependencias
+        run: npm install --no-audit --no-fund
+
+      - name: Compilar aplicación para producción (Vite + Firebase mvp-la-sante)
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID || 'mvp-la-sante' }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN || 'mvp-la-sante.firebaseapp.com' }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET || 'mvp-la-sante.firebasestorage.app' }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID || '18862570780' }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID || '1:18862570780:web:cb1dde37da0a8267d44ed9' }}
+        run: npm run build
+
+      - name: Desplegar en Firebase Hosting (https://mvp-la-sante.web.app)
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_MVP_LA_SANTE }}
+          channelId: live
+          projectId: mvp-la-sante
