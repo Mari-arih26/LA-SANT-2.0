@@ -120,17 +120,27 @@ export default function App() {
   }, [activeRoute, user?.uid]);
 
   useEffect(() => {
+    let resolved = false;
+    const safetyTimer = setTimeout(() => {
+      if (!resolved) setAuthReady(true);
+    }, 3000);
+
     const unsub = restoreSavedSession((restoredUser) => {
+      resolved = true;
+      clearTimeout(safetyTimer);
       setUser(restoredUser);
       if (restoredUser) {
         setActiveRoute(ROLE_META[restoredUser.role]?.defaultRoute ?? 'dashboard');
         loadAllCollections().then((data) => setState(data));
       } else {
-        loadAllCollections().then((data) => setState(data));
+        setState(null);
       }
       setAuthReady(true);
     });
-    return () => unsub();
+    return () => {
+      clearTimeout(safetyTimer);
+      unsub();
+    };
   }, []);
 
   const updateState = (updater: AppState | ((prev: AppState) => AppState)) => {
@@ -1066,16 +1076,24 @@ export default function App() {
     return { dcs, gerencias, positions, employees, smarts, total };
   }, [state, user, permissions, globalSearch]);
 
-  if (!authReady || !state) {
+  if (!authReady) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">
-        Cargando plataforma de Gestión Humana — Laboratorios La Santé C.A....
+        Verificando sesión institucional — Laboratorios La Santé C.A....
       </div>
     );
   }
 
   if (!user || !permissions) {
     return <AuthScreen onAuthenticated={handleAuthenticated} />;
+  }
+
+  if (!state) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">
+        Cargando datos del portal — Laboratorios La Santé C.A....
+      </div>
+    );
   }
 
   return (

@@ -469,19 +469,27 @@ export async function loadAllCollections(): Promise<AppState> {
     'auditLogs',
   ];
 
-  const loaded = {} as Record<keyof AppState, unknown[]>;
-  for (const name of colNames) {
+  const fetchOne = async (name: keyof AppState): Promise<[keyof AppState, unknown[]]> => {
     try {
-      const snap = await getDocs(collection(firestore, name));
-      loaded[name] = snap.docs.map((d) => {
+      const snap = await Promise.race([
+        getDocs(collection(firestore, name)),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Firestore timeout')), 8000)
+        ),
+      ]);
+      const rows = snap.docs.map((d) => {
         const data = d.data();
         return name === 'users' ? { uid: d.id, ...data } : { id: d.id, ...data };
       });
+      return [name, rows];
     } catch {
-      // Según las reglas RBAC, algunos roles no leen colecciones restringidas (ej. Captación no lee employees ni users)
-      loaded[name] = [];
+      // Según las reglas RBAC, algunos roles no leen colecciones restringidas
+      return [name, []];
     }
-  }
+  };
+
+  const entries = await Promise.all(colNames.map((name) => fetchOne(name)));
+  const loaded = Object.fromEntries(entries) as Record<keyof AppState, unknown[]>;
 
   const state = loaded as unknown as AppState;
   // Si Firestore todavía no tiene datos organizacionales sembrados, combinar con catálogo base local para vista operativa
