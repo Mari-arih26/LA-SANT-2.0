@@ -1,0 +1,66 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+dist-ssr/
+*.local
+
+# Environment variables (keep .env.example template only)
+.env
+.env.*
+!.env.example
+
+# Firebase private credentials, cache & emulators
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+ui-debug.log*
+pubsub-debug.log*
+database-debug.log*
+*firebase-adminsdk*.json
+serviceAccountKey*.json
+service-account*.json
+google-services.json
+GoogleService-Info.plist
+
+# Private keys, certificates & sensitive HR data exports
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ods
+*.xlsx
+*.xls
+*.csv
+*.db
+*.sqlite
+*.sqlite3
+secrets/
+credentials/
+upload/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Editor & OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

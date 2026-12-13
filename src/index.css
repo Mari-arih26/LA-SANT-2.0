@@ -1,0 +1,145 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --color-brand-navy: #001B71;
+  --color-brand-blue: #0F4C81;
+  --color-brand-blue-hover: #0B3A63;
+  --color-brand-teal: #0D9488;
+  --color-brand-green: #78BE20;
+}
+
+:root {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #F8FAFC;
+    color: #0F172A;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    background-color: #F8FAFC;
+    color: #0F172A;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   CONECTORES JERÁRQUICOS DEL ORGANIGRAMA (P-G-GH-013 v.3)
+   Línea continua = subordinación | Línea discontinua = asesoría / staff
+   ========================================================================== */
+
+.org-tree {
+  display: flex;
+  justify-content: center;
+  min-width: fit-content;
+}
+
+.org-tree ul {
+  padding-top: 24px;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.org-tree li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  padding: 24px 10px 0 10px;
+}
+
+.org-tree > ul > li {
+  padding-top: 0;
+}
+
+.org-tree li::before,
+.org-tree li::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 50%;
+  border-top: 1.5px solid #94A3B8;
+  width: 50%;
+  height: 24px;
+}
+
+.org-tree li::after {
+  right: auto;
+  left: 50%;
+  border-left: 1.5px solid #94A3B8;
+}
+
+.org-tree li:only-child::after,
+.org-tree li:only-child::before {
+  display: none;
+}
+
+.org-tree li:only-child {
+  padding-top: 0;
+}
+
+.org-tree li:first-child::before,
+.org-tree li:last-child::after {
+  border: 0 none;
+}
+
+.org-tree li:last-child::before {
+  border-right: 1.5px solid #94A3B8;
+  border-radius: 0 6px 0 0;
+}
+
+.org-tree li:first-child::after {
+  border-radius: 6px 0 0 0;
+}
+
+.org-tree ul ul::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  border-left: 1.5px solid #94A3B8;
+  width: 0;
+  height: 24px;
+}
+
+.org-tree li.advisory-branch::before,
+.org-tree li.advisory-branch::after {
+  border-top-style: dashed;
+  border-left-style: dashed;
+}
+
+.signature-canvas {
+  width: 100%;
+  height: 160px;
+  border: 1.5px dashed #CBD5E1;
+  border-radius: 8px;
+  background: #FFFFFF;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #FFFFFF !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+}

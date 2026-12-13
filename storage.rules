@@ -1,0 +1,34 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function role() {
+      return request.auth.token.role;
+    }
+    function isAdmin() {
+      return isSignedIn() && role() == 'admin_planificacion';
+    }
+    function isAuditor() {
+      return isSignedIn() && role() == 'auditor_sgc';
+    }
+
+    // Documentos oficiales de DC y Organigramas: los auditores NO pueden descargar archivos
+    match /documents/{allPaths=**} {
+      allow read: if isSignedIn() && !isAuditor();
+      allow write: if isAdmin();
+    }
+
+    // Firmas digitales (imágenes PNG con sello de tiempo): solo Admin y propietario
+    match /signatures/{uid}/{fileName} {
+      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow write: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+    }
+
+    // Bases de datos de colaboradores subidas para sincronización con IA
+    match /imports/{allPaths=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

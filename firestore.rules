@@ -1,0 +1,137 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helpers de autenticación y rol
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userProfile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasRole(role) {
+      return isSignedIn() && userProfile().role == role;
+    }
+
+    function isAdminPlanificacion() {
+      return hasRole('admin_planificacion');
+    }
+
+    function isAdminCaptacion() {
+      return hasRole('admin_captacion');
+    }
+
+    function isGerenteArea() {
+      return hasRole('gerente_area');
+    }
+
+    function isColaborador() {
+      return hasRole('colaborador');
+    }
+
+    function isAuditor() {
+      return hasRole('auditor_sgc');
+    }
+
+    function hasActiveTempEditForDC(dcId) {
+      let grantId = request.auth.uid + '_' + dcId;
+      let grant = get(/databases/$(database)/documents/temporaryAccess/$(grantId)).data;
+      return grant.active == true
+        && grant.type == 'gerente_dc_edit'
+        && grant.expiresAt > request.time;
+    }
+
+    function hasActiveTempSignForDC(dcId) {
+      let grantId = request.auth.uid + '_' + dcId;
+      let grant = get(/databases/$(database)/documents/temporaryAccess/$(grantId)).data;
+      return grant.active == true
+        && grant.type == 'colaborador_dc_sign'
+        && grant.expiresAt > request.time;
+    }
+
+    // Perfiles de usuario (protege CI y datos de acceso)
+    match /users/{uid} {
+      allow read: if isAdminPlanificacion() || (isSignedIn() && request.auth.uid == uid);
+      allow write: if isAdminPlanificacion();
+    }
+
+    // Gerencias y Organigramas
+    match /gerencias/{gerenciaId} {
+      allow read: if isAdminPlanificacion() || isAuditor()
+        || (isGerenteArea() && userProfile().gerenciaId == gerenciaId);
+      allow create, delete: if isAdminPlanificacion();
+      // Los gerentes pueden únicamente registrar su firma de validación sobre su gerencia
+      allow update: if isAdminPlanificacion()
+        || (isGerenteArea()
+            && userProfile().gerenciaId == gerenciaId
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['managerValidation', 'updatedAt']));
+    }
+
+    // Cargos (incluye oferta salarial en subcolección protegida)
+    match /positions/{positionId} {
+      allow read: if isAdminPlanificacion() || isAdminCaptacion() || isAuditor()
+        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
+      allow write: if isAdminPlanificacion();
+
+      // Subcolección sensible: Oferta Salarial (solo Planificación y Captación)
+      match /compensation/{docId} {
+        allow read: if isAdminPlanificacion() || isAdminCaptacion();
+        allow write: if isAdminPlanificacion();
+      }
+    }
+
+    // Colaboradores (contiene CI y datos sensibles: bloqueado a Captación y colaboradores ajenos)
+    match /employees/{employeeId} {
+      allow read: if isAdminPlanificacion()
+        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
+        || (isColaborador() && resource.data.uid == request.auth.uid);
+      allow write: if isAdminPlanificacion();
+    }
+
+    // Descripciones de Cargo (DC)
+    match /jobDescriptions/{dcId} {
+      allow read: if isAdminPlanificacion()
+        || isAdminCaptacion()
+        || isAuditor()
+        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
+        || (isColaborador() && hasActiveTempSignForDC(dcId));
+      allow create, delete: if isAdminPlanificacion();
+      allow update: if isAdminPlanificacion()
+        || (isGerenteArea() && hasActiveTempEditForDC(dcId))
+        || (isColaborador()
+            && hasActiveTempSignForDC(dcId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collaboratorSignatures', 'status', 'updatedAt']));
+    }
+
+    // Permisos Temporales (otorgados únicamente por Admin Planificación)
+    match /temporaryAccess/{grantId} {
+      allow read: if isAdminPlanificacion()
+        || (isSignedIn() && resource.data.targetUid == request.auth.uid);
+      allow write: if isAdminPlanificacion();
+    }
+
+    // Repositorios Históricos (inmutables tras su creación, lectura para Admin/Auditor)
+    match /orgChartHistory/{versionId} {
+      allow read: if isAdminPlanificacion() || isAuditor()
+        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
+      allow create: if isAdminPlanificacion();
+      allow update, delete: if false;
+    }
+
+    match /dcHistory/{versionId} {
+      allow read: if isAdminPlanificacion() || isAuditor()
+        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
+      allow create: if isAdminPlanificacion();
+      allow update, delete: if false;
+    }
+
+    // Registro de Auditoría (append-only, inmutable)
+    match /auditLogs/{logId} {
+      allow read: if isAdminPlanificacion() || isAuditor();
+      allow create: if isSignedIn();
+      allow update, delete: if false;
+    }
+  }
+}

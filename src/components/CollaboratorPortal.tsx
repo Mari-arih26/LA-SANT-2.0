@@ -1,0 +1,229 @@
+import React, { useState } from 'react';
+import { ShieldCheck, Clock, PenTool, CheckCircle2, Lock, FileText } from 'lucide-react';
+import LaSanteLogo from './LaSanteLogo';
+import SignatureModal from './SignatureModal';
+import { getActiveCollaboratorGrant, formatRemainingTime } from '../utils/rbac';
+import type { AppState, SignaturePayload, UserProfile } from '../types/hr';
+
+interface CollaboratorPortalProps {
+  user: UserProfile;
+  state: AppState;
+  onSignDCByEmployee: (dcId: string, employeeId: string, sig: SignaturePayload) => Promise<void>;
+}
+
+export default function CollaboratorPortal({
+  user,
+  state,
+  onSignDCByEmployee,
+}: CollaboratorPortalProps) {
+  const [showSignModal, setShowSignModal] = useState(false);
+
+  const activeGrant = getActiveCollaboratorGrant(state.temporaryAccess, user.email);
+  const employee = state.employees.find(
+    (e) => e.email.toLowerCase() === user.email.toLowerCase()
+  );
+  const assignedDC = activeGrant
+    ? state.jobDescriptions.find((d) => d.id === activeGrant.dcId)
+    : employee
+    ? state.jobDescriptions.find((d) => d.positionId === employee.positionId)
+    : undefined;
+
+  const existingSignature = assignedDC?.collaboratorSignatures.find(
+    (s) => s.email.toLowerCase() === user.email.toLowerCase() || s.employeeId === employee?.id
+  );
+
+  if (!activeGrant || !assignedDC) {
+    return (
+      <div className="mx-auto my-12 max-w-xl">
+        <div className="rounded-xl border border-slate-200 bg-white px-8 py-11 text-center shadow-2xs">
+          <div className="mb-4 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-800">
+            <Lock size={26} />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">Acceso Temporal No Habilitado o Vencido</h1>
+          <p className="mt-2.5 text-[13.5px] leading-relaxed text-slate-600">
+            Su perfil de Colaborador no posee navegación general por el sistema. Para visualizar y firmar digitalmente su Descripción de Cargo, Planificación, Compensación y Nómina debe habilitarle una ventana temporal activa.
+          </p>
+          <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700">
+            Usuario autenticado: <strong>{user.displayName}</strong> ({user.email})
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-teal-200 bg-teal-50 p-5">
+        <div className="flex items-start gap-3">
+          <ShieldCheck size={22} className="mt-0.5 shrink-0 text-[#0D9488]" />
+          <div>
+            <div className="text-[15px] font-bold text-slate-900">
+              Portal Temporal de Lectura y Firma de Descripción de Cargo
+            </div>
+            <div className="mt-0.5 text-[13px] text-slate-700">
+              Habilitado por <strong>{activeGrant.grantedBy}</strong> · Token{' '}
+              <span className="tabular-nums font-semibold">{activeGrant.accessToken}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          <span className="tabular-nums inline-flex items-center gap-1 rounded-full border border-teal-200 bg-white px-3 py-1 text-xs font-semibold text-teal-800">
+            <Clock size={12} /> {formatRemainingTime(activeGrant.expiresAt)}
+          </span>
+          {existingSignature ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800">
+              <CheckCircle2 size={12} /> DC Firmada Digitalmente
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0D9488] px-4 text-xs font-semibold text-white hover:bg-[#0F766E]"
+              onClick={() => setShowSignModal(true)}
+            >
+              <PenTool size={14} /> Firmar mi Descripción de Cargo
+            </button>
+          )}
+        </div>
+      </div>
+
+      {existingSignature && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-900">
+          <div className="flex items-center gap-3">
+            <CheckCircle2 size={20} />
+            <div>
+              <strong>Firma digital registrada el {new Date(existingSignature.signedAt).toLocaleString('es-VE')}.</strong>
+              <div className="tabular-nums text-xs">
+                Sello SGI: {existingSignature.hash} · CI: {existingSignature.ci}
+              </div>
+            </div>
+          </div>
+          {existingSignature.signatureDataUrl && (
+            <img src={existingSignature.signatureDataUrl} alt="Su firma registrada" className="max-h-11 rounded border border-emerald-200 bg-white" />
+          )}
+        </div>
+      )}
+
+      <article className="overflow-hidden rounded-xl border border-slate-300 bg-white shadow-sm">
+        <div className="grid grid-cols-1 border-b-2 border-[#0F4C81] md:grid-cols-[200px_1fr_210px]">
+          <div className="flex items-center justify-center border-b border-slate-200 p-4 md:border-r md:border-b-0">
+            <LaSanteLogo height={30} showSubtitle={false} />
+          </div>
+          <div className="flex flex-col items-center justify-center border-b border-slate-200 p-4 text-center md:border-r md:border-b-0">
+            <div className="text-[15px] font-bold text-[#001B71]">DESCRIPCIÓN DE CARGOS</div>
+            <div className="mt-1 text-[13px] font-semibold text-slate-900">{assignedDC.title}</div>
+            <div className="mt-0.5 text-[11px] text-slate-500">Laboratorios La Santé C.A. · P-G-GH-015 v.4</div>
+          </div>
+          <div className="tabular-nums flex flex-col justify-center gap-0.5 bg-[#F8FAFC] p-3.5 text-xs">
+            <div><strong>Formato:</strong> {assignedDC.formatCode ?? 'E-G-GH-015#1 v.1'}</div>
+            <div><strong>Código:</strong> {assignedDC.sgiCode}</div>
+            <div><strong>Versión:</strong> {assignedDC.version}</div>
+            <div><strong>Aprobado:</strong> {assignedDC.validatedAt ?? '—'}</div>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-5 p-6">
+          <div className="grid grid-cols-1 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3.5 text-[13px] md:grid-cols-2">
+            <div><span className="block text-[11px] text-slate-500">Unidad</span><strong>{assignedDC.gerenciaName}</strong></div>
+            <div><span className="block text-[11px] text-slate-500">Código DC</span><strong className="tabular-nums">{assignedDC.sgiCode}</strong></div>
+            <div><span className="block text-[11px] text-slate-500">Localización</span><strong>{assignedDC.sede}</strong></div>
+            <div><span className="block text-[11px] text-slate-500">Reporta a</span><strong>{assignedDC.reportsTo}</strong></div>
+          </div>
+
+          <section>
+            <div className="rounded-md border-l-3 border-[#0F4C81] bg-blue-50 px-3 py-1.5 text-xs font-bold uppercase text-[#001B71]">
+              2. Propósito General
+            </div>
+            <p className="mt-2.5 text-[13.5px] leading-relaxed text-slate-900">{assignedDC.purpose}</p>
+          </section>
+
+          <section>
+            <div className="rounded-md border-l-3 border-[#0F4C81] bg-blue-50 px-3 py-1.5 text-xs font-bold uppercase text-[#001B71]">
+              3. Finalidades
+            </div>
+            <div className="mt-2.5 overflow-x-auto rounded-lg border border-slate-300">
+              <table className="w-full border-collapse text-[13px]">
+                <thead>
+                  <tr className="border-b border-slate-300 bg-slate-50 text-left text-[11px] font-bold uppercase text-slate-600">
+                    <th className="w-[54%] px-3 py-2.5">ACCIÓN Y FUNCIÓN (¿Qué Hace?)</th>
+                    <th className="w-[46%] px-3 py-2.5">RESULTADO (¿Para Qué Lo Hace?)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {assignedDC.finalidades.map((f, i) => (
+                    <tr key={i}>
+                      <td className="p-2.5">{f.accionFuncion}</td>
+                      <td className="p-2.5 text-slate-700">{f.resultado}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section>
+            <div className="rounded-md border-l-3 border-[#0F4C81] bg-blue-50 px-3 py-1.5 text-xs font-bold uppercase text-[#001B71]">
+              4. Naturaleza y Alcance
+            </div>
+            <div className="mt-2.5 flex flex-col gap-2 text-[13px] text-slate-800">
+              <div><strong>4.1 Entorno:</strong> {assignedDC.naturalezaAlcance.entorno}</div>
+              <div><strong>4.2 Actividades:</strong> {assignedDC.naturalezaAlcance.actividades}</div>
+              <div><strong>4.3 Autoridad y Autonomía:</strong> {assignedDC.naturalezaAlcance.autoridadAutonomia}</div>
+              <div><strong>4.4 Dimensión:</strong> {assignedDC.naturalezaAlcance.dimension}</div>
+              <div><strong>4.5 Organización:</strong> {assignedDC.naturalezaAlcance.organizacion}</div>
+              <div><strong>4.6 Otros Roles:</strong> {assignedDC.naturalezaAlcance.otrosRoles}</div>
+            </div>
+          </section>
+
+          <section>
+            <div className="rounded-md border-l-3 border-[#0F4C81] bg-blue-50 px-3 py-1.5 text-xs font-bold uppercase text-[#001B71]">
+              5. Relaciones y 6. Perfil del Cargo
+            </div>
+            <div className="mt-2.5 grid grid-cols-1 gap-2.5 text-[13px] text-slate-800 md:grid-cols-2">
+              <div><strong>5.1 Internas:</strong> {assignedDC.relaciones.internas}</div>
+              <div><strong>5.2 Externas:</strong> {assignedDC.relaciones.externas}</div>
+              <div><strong>6.1 Nivel Educativo:</strong> {assignedDC.perfil.nivelEducativo}</div>
+              <div><strong>6.2 Experiencia:</strong> {assignedDC.perfil.experiencia}</div>
+              <div><strong>6.3 Conocimientos:</strong> {assignedDC.perfil.conocimientos}</div>
+              <div><strong>6.4 Habilidades:</strong> {assignedDC.perfil.habilidades}</div>
+            </div>
+          </section>
+
+          {!existingSignature && (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-200 bg-blue-50 p-5">
+              <div className="flex items-center gap-3">
+                <FileText size={20} className="text-[#001B71]" />
+                <div>
+                  <div className="font-bold text-slate-900">Aceptación en Recuadro "Ocupante" (E-G-GH-015#1)</div>
+                  <div className="text-xs text-slate-600">
+                    Estampe su firma digital para dejar constancia en el Sistema de Gestión de la Información.
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0D9488] px-4 text-xs font-semibold text-white hover:bg-[#0F766E]"
+                onClick={() => setShowSignModal(true)}
+              >
+                <PenTool size={14} /> Agregar Firma Digital
+              </button>
+            </div>
+          )}
+        </div>
+      </article>
+
+      <SignatureModal
+        isOpen={showSignModal}
+        onClose={() => setShowSignModal(false)}
+        title={`Aceptación de Ocupante — ${assignedDC.sgiCode}`}
+        subtitle={`${assignedDC.title} (${assignedDC.version}) · CI: ${user.ci ?? employee?.ci ?? '—'}`}
+        signerName={user.displayName}
+        signerRole={user.title}
+        attestationText="Declaro haber leído y comprendido íntegramente mi Descripción de Cargo oficial (E-G-GH-015#1 v.1) de Laboratorios La Santé C.A."
+        onConfirm={async (sigPayload) => {
+          if (employee) await onSignDCByEmployee(assignedDC.id, employee.id, sigPayload);
+        }}
+      />
+    </div>
+  );
+}
