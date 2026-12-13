@@ -1,0 +1,33 @@
+{
+  "name": "La Santé · Gestión Humana",
+  "short_name": "La Santé GH",
+  "description": "Plataforma corporativa SGI de Organigramas, Descripciones de Cargo, Objetivos SMART y Captación — Laboratorios La Santé C.A.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "es-VE",
+  "theme_color": "#1E3A8A",
+  "background_color": "#F8FAFC",
+  "categories": ["business", "productivity"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

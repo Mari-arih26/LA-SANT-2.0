@@ -16,13 +16,13 @@ export default function LaSanteLogo({
   if (compact) {
     return (
       <div
-        className={`relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-blue-200 font-extrabold text-[13px] tracking-tighter text-[#001B71] ${
-          inverted ? 'bg-white' : 'bg-blue-50'
+        className={`relative inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#DBEAFE] font-extrabold text-[13px] tracking-tighter text-[#1E3A8A] ${
+          inverted ? 'bg-white' : 'bg-[#EFF6FF]'
         }`}
         title="Laboratorios La Santé C.A."
       >
         LS
-        <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#78BE20]" />
+        <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-[#059669]" />
       </div>
     );
   }

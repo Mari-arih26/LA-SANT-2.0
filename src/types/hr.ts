@@ -10,19 +10,17 @@ export type RoleId =
   | 'colaborador'
   | 'auditor_sgc';
 
-export type SessionMode = 'firebase' | 'demo';
-
 export type ModuleRoute =
   | 'dashboard'
   | 'captacion'
   | 'organigrama'
   | 'descripciones'
+  | 'objetivos-smart'
   | 'mi-dc'
   | 'sincronizacion-ia'
   | 'accesos-temporales'
   | 'repositorios'
-  | 'auditoria'
-  | 'configuracion';
+  | 'auditoria';
 
 export type PositionLevel =
   | 'Comité ejecutivo'
@@ -72,6 +70,8 @@ export interface RolePermissions {
   canSignOwnDC: boolean;
   canViewAuditReports: boolean;
   canDownloadAuditReports: boolean;
+  canManageSmartObjectives: boolean;
+  canEvaluateSmartObjectives: boolean;
 }
 
 export interface UserProfile {
@@ -86,6 +86,10 @@ export interface UserProfile {
   sede?: string;
   ci?: string;
   emailVerified: boolean;
+  active?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  lastLoginAt?: string;
 }
 
 export interface DemoUserCredential extends UserProfile {
@@ -156,7 +160,6 @@ export interface Position {
 
 export interface Employee {
   id: string;
-  uid?: string | null;
   ficha?: string;
   tipoNomina?: string;
   positionId: string;
@@ -269,7 +272,6 @@ export type TempAccessType = 'gerente_dc_edit' | 'colaborador_dc_sign';
 export interface TemporaryAccessGrant {
   id: string;
   type: TempAccessType;
-  targetUid?: string | null;
   targetEmail: string;
   targetName: string;
   targetRole: RoleId;
@@ -278,7 +280,6 @@ export interface TemporaryAccessGrant {
   dcTitle: string;
   gerenciaName: string;
   grantedBy: string;
-  grantedByUid?: string;
   grantedAt: string;
   expiresAt: string;
   active: boolean;
@@ -329,7 +330,6 @@ export interface DCHistoryItem {
 
 export interface AuditLogEntry {
   id: string;
-  actorUid?: string;
   timestamp: string;
   actorName: string;
   actorRole: RoleId;
@@ -339,11 +339,72 @@ export interface AuditLogEntry {
   details: string;
 }
 
+export type SmartCriterionLetter = 'S' | 'M' | 'A' | 'R' | 'T';
+export type SmartCriterionStatus = 'pass' | 'partial' | 'fail';
+
+export interface SmartCriterionCheck {
+  letter: SmartCriterionLetter;
+  label: string;
+  status: SmartCriterionStatus;
+  score: number; // 0..20
+  note: string;
+}
+
+export interface SmartAiEvaluation {
+  evaluatedAt: string;
+  evaluatedBy: string;
+  overallScore: number; // 0..100
+  qualityTier: 'Excelente' | 'Sólido' | 'Requiere ajustes';
+  criteria: SmartCriterionCheck[];
+  feedbackSummary: string;
+  recommendations: string[];
+}
+
+export interface SmartObjective {
+  id: string;
+  gerenciaId: string;
+  gerenciaName: string;
+  positionId: string;
+  positionCode: string;
+  positionTitle: string;
+  cycle: string; // e.g. 'Ciclo Desempeño 2026-2027'
+  title: string;
+  statement: string;
+  specific: string;
+  measurable: string;
+  achievable: string;
+  relevant: string;
+  timeBound: string;
+  targetDate: string;
+  weightPct?: number;
+  createdBy: string;
+  createdByEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  aiGenerated?: boolean;
+  evaluation?: SmartAiEvaluation | null;
+}
+
+export interface NewUserAccountInput {
+  displayName: string;
+  email: string;
+  password: string;
+  role: RoleId;
+  title: string;
+  gerenciaId: string | null;
+  employeeId?: string;
+  positionId?: string;
+  sede?: string;
+  sendResetEmail?: boolean;
+}
+
 export interface AppState {
+  users: UserProfile[];
   gerencias: Gerencia[];
   positions: Position[];
   employees: Employee[];
   jobDescriptions: JobDescription[];
+  smartObjectives: SmartObjective[];
   temporaryAccess: TemporaryAccessGrant[];
   orgChartHistory: OrgChartHistoryItem[];
   dcHistory: DCHistoryItem[];

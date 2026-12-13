@@ -1,16 +1,23 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --color-brand-navy: #001B71;
-  --color-brand-blue: #0F4C81;
-  --color-brand-blue-hover: #0B3A63;
-  --color-brand-teal: #0D9488;
-  --color-brand-green: #78BE20;
+  --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --color-brand-navy: #1E3A8A;
+  --color-brand-blue: #1D4ED8;
+  --color-brand-blue-soft: #EFF6FF;
+  --color-brand-blue-border: #DBEAFE;
+  --color-accent-violet: #6D28D9;
+  --color-accent-violet-bright: #7C3AED;
+  --color-accent-lilac: #F5F3FF;
+  --color-accent-lilac-border: #DDD6FE;
+  --color-clinical-emerald: #047857;
+  --color-clinical-emerald-bright: #059669;
+  --color-clinical-mint: #ECFDF5;
+  --color-clinical-mint-border: #D1FAE5;
 }
 
 :root {
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
 @layer base {
@@ -19,6 +26,7 @@
     background-color: #F8FAFC;
     color: #0F172A;
     -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
   }
   body {
     font-family: var(--font-sans);
@@ -26,11 +34,35 @@
     line-height: 1.5;
     background-color: #F8FAFC;
     color: #0F172A;
+    overflow-x: hidden;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Micro-interacción suave de tarjetas interactivas (SKILL.md §1 y §4) */
+.interactive-card {
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.interactive-card:hover {
+  border-color: #DDD6FE;
+  box-shadow: 0 4px 14px -4px rgba(109, 40, 217, 0.12);
+}
+
+/* Fondo ajedrezado sutil para previsualizar transparencia de firmas PNG importadas */
+.signature-checker {
+  background-color: #FFFFFF;
+  background-image:
+    linear-gradient(45deg, #F1F5F9 25%, transparent 25%),
+    linear-gradient(-45deg, #F1F5F9 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #F1F5F9 75%),
+    linear-gradient(-45deg, transparent 75%, #F1F5F9 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
 }
 
 /* ==========================================================================
@@ -120,12 +152,13 @@
 .org-tree li.advisory-branch::after {
   border-top-style: dashed;
   border-left-style: dashed;
+  border-color: #7C3AED;
 }
 
 .signature-canvas {
   width: 100%;
-  height: 160px;
-  border: 1.5px dashed #CBD5E1;
+  height: 170px;
+  border: 1.5px dashed #DDD6FE;
   border-radius: 8px;
   background: #FFFFFF;
   cursor: crosshair;
@@ -133,6 +166,10 @@
 }
 
 @media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
   .no-print {
     display: none !important;
   }

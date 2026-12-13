@@ -20,6 +20,9 @@ import type {
   Position,
   PositionLevel,
   RelacionesCargo,
+  SmartAiEvaluation,
+  SmartCriterionCheck,
+  SmartObjective,
 } from '../types/hr';
 
 interface DomainTemplate {
@@ -670,3 +673,373 @@ export function reconcileEmployeeDatabase(
     vacanciesDetected,
   };
 }
+
+export interface SmartSuggestionDraft {
+  title: string;
+  statement: string;
+  specific: string;
+  measurable: string;
+  achievable: string;
+  relevant: string;
+  timeBound: string;
+  targetDate: string;
+  weightPct: number;
+}
+
+/**
+ * Genera 3 propuestas de Objetivos SMART basadas en la Descripción de Cargo vigente
+ * y el contexto farmacéutico de Laboratorios La Santé C.A.
+ */
+export async function generateSmartSuggestionsForPosition({
+  position,
+  dc,
+  gerencia,
+}: {
+  position: Position;
+  dc?: JobDescription | null;
+  gerencia?: Gerencia | null;
+}): Promise<SmartSuggestionDraft[]> {
+  await new Promise((r) => setTimeout(r, 320));
+
+  const gerName = gerencia?.name ?? dc?.gerenciaName ?? 'la gerencia';
+  const titleLower = `${position.title} ${position.department} ${gerName}`.toLowerCase();
+  const primaryFin = dc?.finalidades?.[0]?.accionFuncion ?? `ejecutar los procesos críticos del cargo ${position.title}`;
+  const secondaryFin = dc?.finalidades?.[1]?.accionFuncion ?? `mantener la trazabilidad documental y de indicadores SGI`;
+  const dcRef = dc ? `la Descripción de Cargo ${dc.sgiCode} (${dc.version})` : `las responsabilidades oficiales de ${position.code}`;
+
+  if (titleLower.includes('calidad') || titleLower.includes('físico') || titleLower.includes('fisico') || titleLower.includes('microbio') || titleLower.includes('validaci')) {
+    return [
+      {
+        title: `Cumplimiento de tiempos de respuesta analíticos / validación (${position.department})`,
+        statement: `Alcanzar ≥ 96% de cumplimiento en los cronogramas técnicos de ${position.department} (liberación analítica / protocolos IQ-OQ-PQ) reduciendo en 15% el tiempo promedio de cierre de registros al 30/06/2027.`,
+        specific: `Optimizar la planificación y revisión cruzada de ${primaryFin.slice(0, 120)}.`,
+        measurable: '≥ 96% de cumplimiento mensual en cronograma y -15% de Lead Time auditado en LIMS / SGI.',
+        achievable: 'Respaldado por la capacidad analítica instalada, equipos calibrados y POE vigentes en Planta Boleíta.',
+        relevant: `Directamente alineado con ${dcRef} y la continuidad de manufactura bajo normas BPM/BPL.`,
+        timeBound: 'Revisiones trimestrales con meta intermedia al 31/03/2027 y cierre definitivo el 30/06/2027.',
+        targetDate: '2027-06-30',
+        weightPct: 40,
+      },
+      {
+        title: 'Cero observaciones críticas/mayores BPM-BPL e integridad ALCOA+',
+        statement: `Mantener 0 observaciones críticas o mayores en integridad de datos ALCOA+ y lograr el cierre oportuno (≤ 30 días) del 100% de desviaciones y CAPA asignadas a ${position.title} hasta el 30/09/2027.`,
+        specific: `Ejecutar verificaciones preventivas de documentación y ${secondaryFin.slice(0, 110)}.`,
+        measurable: '0 hallazgos críticos/mayores en auditorías internas/INHRR y 100% de CAPA cerradas en ≤ 30 días.',
+        achievable: 'Viable mediante listas de verificación ALCOA+ vigentes y seguimiento semanal de indicadores de calidad.',
+        relevant: `Protege la certificación BPM de Laboratorios La Santé y el cumplimiento regulatorio de ${gerName}.`,
+        timeBound: 'Evaluación continua en auditoría semestral con cierre al 30/09/2027.',
+        targetDate: '2027-09-30',
+        weightPct: 35,
+      },
+      {
+        title: 'Actualización de procedimientos POE y formación técnica del equipo',
+        statement: `Completar el 100% de la revisión/actualización de los POE técnicos y ejecutar al menos 95% del plan de entrenamiento anual del área de ${position.department} antes del 15/11/2027.`,
+        specific: 'Revisar procedimientos próximos a vencer, actualizar instructivos y documentar evaluaciones de eficacia.',
+        measurable: '100% de POE vigentes en SGI y ≥ 95% de asistencia con aprobación en plan de entrenamiento.',
+        achievable: 'Alineado con el calendario anual de Aseguramiento de la Calidad y Gestión Humana.',
+        relevant: `Asegura competencias técnicas auditables y estandarización de procesos conforme a ${dcRef}.`,
+        timeBound: 'Avance del 50% al 30/06/2027 y cumplimiento total el 15/11/2027.',
+        targetDate: '2027-11-15',
+        weightPct: 25,
+      },
+    ];
+  }
+
+  if (titleLower.includes('producci') || titleLower.includes('operacion') || titleLower.includes('almac') || titleLower.includes('logíst') || titleLower.includes('logist')) {
+    return [
+      {
+        title: `Cumplimiento del Plan Maestro y eficiencia operativa en ${position.department}`,
+        statement: `Lograr ≥ 95% de cumplimiento del programa mensual de ${position.department} incrementando la eficiencia operativa (OEE / OTIF) en +6 puntos porcentuales sin desviaciones mayores BPM al 31/08/2027.`,
+        specific: `Controlar programación de lotes/despachos, cambios de formato y tiempos de parada en ${position.sede}.`,
+        measurable: '≥ 95% de cumplimiento del plan y +6 pp en OEE/OTIF registrados en SAP/MES.',
+        achievable: 'Sustentado en la dotación actual, plan de mantenimiento preventivo y abastecimiento coordinado.',
+        relevant: `Alineado con ${dcRef} para garantizar el abastecimiento oportuno al mercado farmacéutico.`,
+        timeBound: 'Seguimiento mensual con hito intermedio al 30/04/2027 y cierre al 31/08/2027.',
+        targetDate: '2027-08-31',
+        weightPct: 40,
+      },
+      {
+        title: 'Reducción de mermas, reprocesos y paradas no planificadas',
+        statement: `Reducir en al menos 18% el índice de mermas y reprocesos operativos en ${position.department} mediante análisis de causa raíz y estandarización de arranques antes del 30/09/2027.`,
+        specific: 'Monitorear rechazos por lote, implementar listas de verificación de arranque y cerrar acciones preventivas.',
+        measurable: 'Reducción ≥ 18% frente a la línea base 2026 reportada por Control de Gestión y Costos.',
+        achievable: 'Alcanzable mediante mejoras operativas de bajo costo y coordinación con Mantenimiento y Calidad.',
+        relevant: 'Impacta directamente en el costo unitario de manufactura y rentabilidad de Operaciones.',
+        timeBound: 'Medición mensual con evaluación definitiva al 30/09/2027.',
+        targetDate: '2027-09-30',
+        weightPct: 35,
+      },
+      {
+        title: 'Cero accidentes incapacitantes y 100% cumplimiento SSL / BPM',
+        statement: `Mantener 0 accidentes laborales incapacitantes y ≥ 98% de cumplimiento en inspecciones de orden, limpieza y seguridad industrial (LOPCYMAT/BPM) durante el ciclo hasta el 30/11/2027.`,
+        specific: 'Ejecutar charlas de seguridad, auditorías 5S y verificación de EPP en cada turno operativo.',
+        measurable: '0 accidentes incapacitantes y ≥ 98% de puntaje en inspecciones mensuales de Seguridad Integral.',
+        achievable: 'Factible con el acompañamiento del Comité de Seguridad y Salud Laboral y supervisores de área.',
+        relevant: `Cumple los requisitos legales LOPCYMAT y las responsabilidades de ${dcRef}.`,
+        timeBound: 'Evaluación mensual continua con cierre anual el 30/11/2027.',
+        targetDate: '2027-11-30',
+        weightPct: 25,
+      },
+    ];
+  }
+
+  if (titleLower.includes('comercial') || titleLower.includes('venta') || titleLower.includes('promoci') || titleLower.includes('market') || titleLower.includes('institucional')) {
+    return [
+      {
+        title: `Cumplimiento de cuota comercial y cobertura de territorio (${position.department})`,
+        statement: `Alcanzar ≥ 100% del presupuesto de ventas/prescripción asignado y mantener ≥ 92% de cobertura mensual del panel objetivo de clientes/médicos al 30/09/2027.`,
+        specific: `Ejecutar plan de visitas estructuradas y seguimiento comercial de líneas prioritarias en ${position.sede}.`,
+        measurable: '≥ 100% de cuota mensual en reporte comercial y ≥ 92% de cobertura registrada en CRM.',
+        achievable: 'Acorde con la capacidad de cobertura diaria, cartera activa y material promocional aprobado.',
+        relevant: `Alineado con ${dcRef} y el plan estratégico de crecimiento de ${gerName}.`,
+        timeBound: 'Revisiones mensuales de ciclo promocional con cierre evaluativo el 30/09/2027.',
+        targetDate: '2027-09-30',
+        weightPct: 45,
+      },
+      {
+        title: 'Crecimiento de participación en líneas estratégicas y clientes clave',
+        statement: `Incrementar en 14% la facturación o prescripción de las 3 marcas prioritarias mediante ejecución del 100% de actividades científicas y comerciales aprobadas antes del 31/10/2027.`,
+        specific: 'Impulsar presentaciones técnico-científicas, seguimiento a cuentas clave y cierre de acuerdos.',
+        measurable: '+14% de crecimiento interanual auditado en reportes de ventas / Close-Up.',
+        achievable: 'Respaldado por el presupuesto de mercadeo, stock disponible y soporte de Asuntos Médicos.',
+        relevant: 'Eleva la rentabilidad del portafolio y consolida el posicionamiento de Laboratorios La Santé.',
+        timeBound: 'Avance del 7% al 31/05/2027 y meta final de +14% al 31/10/2027.',
+        targetDate: '2027-10-31',
+        weightPct: 35,
+      },
+      {
+        title: 'Calidad de gestión CRM y cumplimiento de reportes comerciales',
+        statement: `Mantener ≥ 98% de oportunidad y exactitud en el registro diario de visitas, pronósticos de demanda y reportes de mercado en CRM hasta el 30/11/2027.`,
+        specific: 'Registrar diariamente visitas, retroalimentación de mercado y actualización de ficheros médicos/clientes.',
+        measurable: '≥ 98% de cumplimiento en auditoría mensual de CRM e índice de precisión de forecast ≥ 85%.',
+        achievable: 'Soportado por la plataforma CRM móvil corporativa y rutinas semanales de seguimiento.',
+        relevant: 'Mejora la planificación de producción/abastecimiento y trazabilidad de la gestión comercial.',
+        timeBound: 'Control mensual continuo con cierre al 30/11/2027.',
+        targetDate: '2027-11-30',
+        weightPct: 20,
+      },
+    ];
+  }
+
+  // Plantilla corporativa adaptable a cualquier otra gerencia (GH, Finanzas, TI, Innovación, Legal)
+  return [
+    {
+      title: `Cumplimiento de entregables críticos y acuerdos de servicio de ${position.title}`,
+      statement: `Alcanzar ≥ 95% de cumplimiento en los entregables clave de ${position.department} reduciendo en 15% el tiempo promedio de respuesta a clientes internos antes del 30/06/2027.`,
+      specific: `Estandarizar y ejecutar con trazabilidad ${primaryFin.slice(0, 125)}.`,
+      measurable: '≥ 95% de SLA cumplido y -15% en tiempo de atención medido en el tablero mensual del área.',
+      achievable: 'Respaldado por las herramientas corporativas actuales, procedimientos vigentes y plan operativo 2026-2027.',
+      relevant: `Alineado directamente con ${dcRef} y los objetivos estratégicos de ${gerName}.`,
+      timeBound: 'Hitos trimestrales con evaluación intermedia el 31/03/2027 y cierre el 30/06/2027.',
+      targetDate: '2027-06-30',
+      weightPct: 40,
+    },
+    {
+      title: 'Cero no conformidades documentales y trazabilidad SGI',
+      statement: `Mantener 100% de actualización documental y 0 no conformidades mayores en auditorías internas SGI relacionadas con los procesos de ${position.title} al 30/09/2027.`,
+      specific: `Garantizar control de versiones, evidencia auditable y ${secondaryFin.slice(0, 110)}.`,
+      measurable: '100% de registros conformes y 0 no conformidades mayores en informe de Auditoría SGC.',
+      achievable: 'Viable mediante revisiones preventivas mensuales y uso sistemático de los formatos SGI vigentes.',
+      relevant: 'Fortalece el gobierno corporativo y cumplimiento normativo de Laboratorios La Santé C.A.',
+      timeBound: 'Revisión semestral en mayo 2027 y cierre definitivo el 30/09/2027.',
+      targetDate: '2027-09-30',
+      weightPct: 35,
+    },
+    {
+      title: 'Optimización de eficiencia y mejora continua del proceso',
+      statement: `Implementar 2 mejoras medibles de automatización o eficiencia en los flujos de ${position.department} logrando un ahorro ≥ 12% en horas operativas de gestión antes del 15/11/2027.`,
+      specific: 'Identificar cuellos de botella, documentar flujo optimizado y capacitar a los usuarios involucrados.',
+      measurable: '2 iniciativas implementadas y ≥ 12% de reducción en tiempo operativo verificado por la gerencia.',
+      achievable: 'Ejecutable con recursos internos y coordinación interáreas sin requerir inversión extraordinaria.',
+      relevant: `Incrementa la productividad sostenible de ${gerName} conforme a ${dcRef}.`,
+      timeBound: '1ra mejora operativa al 30/06/2027 y 2da mejora validada el 15/11/2027.',
+      targetDate: '2027-11-15',
+      weightPct: 25,
+    },
+  ];
+}
+
+/**
+ * Evaluador de Objetivos SMART con IA para Captación y Desempeño / Planificación.
+ * Analiza rigurosamente las 5 letras (S-M-A-R-T), calcula puntaje 0-100 y genera
+ * recomendaciones accionables de feedback para el gerente formulador.
+ */
+export async function evaluateSmartObjectiveWithAI(
+  obj: SmartObjective,
+  dc: JobDescription | null | undefined,
+  evaluatorName: string
+): Promise<SmartAiEvaluation> {
+  await new Promise((r) => setTimeout(r, 260));
+
+  const fullText = `${obj.title} ${obj.statement} ${obj.specific} ${obj.measurable} ${obj.achievable} ${obj.relevant} ${obj.timeBound}`.toLowerCase();
+  const statementLower = `${obj.title} ${obj.statement}`.toLowerCase();
+
+  // S — Específico: verbo de acción concreto + qué/dónde suficientemente detallado (no genérico)
+  const strongActionVerbs = /(reducir|incrementar|alcanzar|mantener|implementar|completar|ejecutar|lograr|optimizar|disminuir|garantizar|cerrar|actualizar|elevar|cubrir|disenar|diseñar)/i;
+  const vagueWords = /(mejorar las|apoyar a|trabajar en|lo más posible|avanzar lo más|cosas|varios)/i;
+  const sDetailLen = (obj.specific.trim() + ' ' + obj.statement.trim()).length;
+  let sScore = 8;
+  if (strongActionVerbs.test(statementLower)) sScore += 6;
+  if (sDetailLen >= 110) sScore += 6;
+  else if (sDetailLen >= 65) sScore += 3;
+  if (vagueWords.test(fullText)) sScore -= 5;
+  sScore = Math.max(4, Math.min(20, sScore));
+  const sStatus = sScore >= 16 ? 'pass' : sScore >= 11 ? 'partial' : 'fail';
+
+  // M — Medible: presencia de cifras, porcentajes, horas, días, cantidades o fuente de medición
+  const hasNumbers = /(\d+\s*(%|horas|h\b|días|dias|lotes|pp|puntos|auditorías|auditorias|iniciativas|visitas|médicos|medicos|observaciones|accidentes|marcas|meses|semanas)|\b0\s+(observaciones|accidentes|no conformidades|desviaciones)|≥|<=|>=|\+\d+|-\d+)/i;
+  const hasMetricSource = /(lims|sap|mes|crm|sgi|kpi|indicador|reporte|auditoría|auditoria|informe|close-up|iqvia|tablero|índice|indice)/i;
+  let mScore = 4;
+  if (hasNumbers.test(`${obj.statement} ${obj.measurable}`)) mScore += 11;
+  if (hasMetricSource.test(`${obj.statement} ${obj.measurable}`)) mScore += 5;
+  if (vagueWords.test(obj.measurable)) mScore = Math.min(mScore, 8);
+  mScore = Math.max(4, Math.min(20, mScore));
+  const mStatus = mScore >= 16 ? 'pass' : mScore >= 11 ? 'partial' : 'fail';
+
+  // A — Alcanzable: menciona recursos, método, capacidad, herramientas o viabilidad realista
+  const hasResources = /(capacidad|recursos|equipo|herramientas|poe|presupuesto|plan|calibrad|turno|metodología|metodologia|capacitación|capacitacion|crm|sap|lims|viable|factible|respaldado|sustentado|soportado|mantenimiento|verificación|verificacion)/i;
+  let aScore = 6;
+  if (obj.achievable.trim().length >= 45) aScore += 8;
+  else if (obj.achievable.trim().length >= 22) aScore += 4;
+  if (hasResources.test(obj.achievable)) aScore += 6;
+  aScore = Math.max(4, Math.min(20, aScore));
+  const aStatus = aScore >= 16 ? 'pass' : aScore >= 11 ? 'partial' : 'fail';
+
+  // R — Relevante: alineación con la DC, gerencia, BPM/SGI o impacto estratégico del negocio
+  const hasStrategicLink = /(dc-|descripción de cargo|descripcion de cargo|finalidad|bpm|bpl|sgi|inhrr|mpps|calidad|manufactura|producción|produccion|rentabilidad|mercado|estratégic|estrategic|cliente|abastecimiento|cumplimiento|lopcymat|presupuesto)/i;
+  let rScore = 6;
+  if (obj.relevant.trim().length >= 45) rScore += 7;
+  else if (obj.relevant.trim().length >= 22) rScore += 4;
+  if (hasStrategicLink.test(`${obj.relevant} ${obj.statement}`)) rScore += 7;
+  if (dc && obj.relevant.toLowerCase().includes(dc.sgiCode.toLowerCase())) rScore = Math.min(20, rScore + 2);
+  rScore = Math.max(4, Math.min(20, rScore));
+  const rStatus = rScore >= 16 ? 'pass' : rScore >= 11 ? 'partial' : 'fail';
+
+  // T — Tiempo definido: fecha concreta (YYYY-MM-DD, DD/MM/YYYY, mes+año) o hitos definidos
+  const hasConcreteDate = /(\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}|(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\s+20\d{2}|q[1-4])/i;
+  const vagueTime = /(durante el año|próximo año|proximo ano|cuando se pueda|en el futuro)/i;
+  let tScore = 5;
+  if (obj.targetDate && /^\d{4}-\d{2}-\d{2}$/.test(obj.targetDate)) tScore += 6;
+  if (hasConcreteDate.test(`${obj.statement} ${obj.timeBound}`)) tScore += 9;
+  else if (obj.timeBound.trim().length >= 25 && !vagueTime.test(obj.timeBound)) tScore += 5;
+  if (vagueTime.test(obj.timeBound) && !hasConcreteDate.test(obj.statement)) tScore = Math.min(tScore, 10);
+  tScore = Math.max(4, Math.min(20, tScore));
+  const tStatus = tScore >= 16 ? 'pass' : tScore >= 11 ? 'partial' : 'fail';
+
+  const criteria: SmartCriterionCheck[] = [
+    {
+      letter: 'S',
+      label: 'Específico',
+      status: sStatus,
+      score: sScore,
+      note:
+        sStatus === 'pass'
+          ? 'Acción clara, proceso delimitado y alcance bien definido sin ambigüedades.'
+          : sStatus === 'partial'
+            ? 'Define un objetivo general, pero conviene precisar el proceso exacto y alcance esperado.'
+            : 'Redacción demasiado genérica ("mejorar / trabajar en"); requiere verbo de acción y entregable concreto.',
+    },
+    {
+      letter: 'M',
+      label: 'Medible',
+      status: mStatus,
+      score: mScore,
+      note:
+        mStatus === 'pass'
+          ? 'Incluye meta numérica verificable y fuente/indicador objetivo de medición.'
+          : mStatus === 'partial'
+            ? 'Posee noción de medición, pero falta especificar línea base, porcentaje exacto o fuente del dato.'
+            : 'No incluye indicador cuantitativo ni meta numérica verificable (ej. %, horas, lotes, 0 hallazgos).',
+    },
+    {
+      letter: 'A',
+      label: 'Alcanzable',
+      status: aStatus,
+      score: aScore,
+      note:
+        aStatus === 'pass'
+          ? 'Justifica viabilidad con recursos, herramientas y capacidad operativa realista.'
+          : aStatus === 'partial'
+            ? 'Conviene detallar qué recursos, herramientas o soporte interárea garantizan el logro.'
+            : 'No explica cómo ni con qué recursos operativos el cargo podrá alcanzar la meta.',
+    },
+    {
+      letter: 'R',
+      label: 'Relevante',
+      status: rStatus,
+      score: rScore,
+      note:
+        rStatus === 'pass'
+          ? `Vinculado claramente con ${dc ? dc.sgiCode : 'las funciones del cargo'} y el impacto en Laboratorios La Santé.`
+          : rStatus === 'partial'
+            ? 'Existe relación con el área, pero se recomienda conectarlo explícitamente con una finalidad de la DC.'
+            : 'Falta evidenciar el impacto de negocio, calidad (BPM/SGI) o vínculo con la Descripción de Cargo.',
+    },
+    {
+      letter: 'T',
+      label: 'Tiempo definido',
+      status: tStatus,
+      score: tScore,
+      note:
+        tStatus === 'pass'
+          ? 'Establece fecha límite exacta e hitos de seguimiento verificables.'
+          : tStatus === 'partial'
+            ? 'Posee fecha objetivo, pero el enunciado debe incluir fecha de cierre e hitos intermedios.'
+            : 'Plazo ambiguo ("durante el año"); incluya fecha concreta (DD/MM/AAAA) e hitos trimestrales.',
+    },
+  ];
+
+  const overallScore = criteria.reduce((sum, c) => sum + c.score, 0);
+  const qualityTier: SmartAiEvaluation['qualityTier'] =
+    overallScore >= 85 ? 'Excelente' : overallScore >= 68 ? 'Sólido' : 'Requiere ajustes';
+
+  const recommendations: string[] = [];
+  if (sStatus !== 'pass') {
+    recommendations.push(
+      `Reemplazar expresiones genéricas por un verbo medible y precisar el proceso/entregable exacto de ${obj.positionTitle}.`
+    );
+  }
+  if (mStatus !== 'pass') {
+    recommendations.push(
+      'Incorporar un indicador cuantitativo con línea base y meta (ej.: "de 75% a ≥ 95%" o "≤ 48 horas") indicando el sistema fuente (LIMS, SAP, CRM o SGI).'
+    );
+  }
+  if (aStatus !== 'pass') {
+    recommendations.push(
+      'Especificar los recursos, metodología o capacidad instalada que hacen alcanzable la meta dentro del ciclo evaluado.'
+    );
+  }
+  if (rStatus !== 'pass') {
+    recommendations.push(
+      `Alinear explícitamente el objetivo con una Finalidad clave de ${dc ? `la DC ${dc.sgiCode}` : 'la Descripción de Cargo vigente'} y las metas de ${obj.gerenciaName}.`
+    );
+  }
+  if (tStatus !== 'pass') {
+    recommendations.push(
+      `Incluir la fecha límite exacta (${obj.targetDate || 'DD/MM/AAAA'}) dentro del enunciado y definir al menos 1 hito de revisión intermedia.`
+    );
+  }
+  if (recommendations.length === 0) {
+    recommendations.push(
+      'Objetivo formulado con alta calidad metodológica SMART. Listo para formalizar en la evaluación de desempeño del período.'
+    );
+  }
+
+  const feedbackSummary =
+    qualityTier === 'Excelente'
+      ? `Calidad sobresaliente (${overallScore}/100). El objetivo cumple consistentemente los 5 criterios SMART y se alinea con el perfil del cargo.`
+      : qualityTier === 'Sólido'
+        ? `Calidad adecuada (${overallScore}/100), con oportunidades puntuales de precisión para maximizar su objetividad en la evaluación de desempeño.`
+        : `Requiere reformulación antes de aprobar (${overallScore}/100). Se detectaron brechas clave en los criterios SMART que dificultan su medición objetiva.`;
+
+  return {
+    evaluatedAt: new Date().toISOString(),
+    evaluatedBy: `${evaluatorName} (Evaluador IA SMART)`,
+    overallScore,
+    qualityTier,
+    criteria,
+    feedbackSummary,
+    recommendations,
+  };
+}
+

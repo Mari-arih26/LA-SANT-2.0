@@ -4,26 +4,37 @@ service firebase.storage {
     function isSignedIn() {
       return request.auth != null;
     }
-    function role() {
-      return request.auth.token.role;
+
+    function userProfile() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
     }
+
+    function isActiveUser() {
+      return isSignedIn()
+        && firestore.exists(/databases/(default)/documents/users/$(request.auth.uid))
+        && userProfile().active != false;
+    }
+
     function isAdmin() {
-      return isSignedIn() && role() == 'admin_planificacion';
+      return isActiveUser() && userProfile().role == 'admin_planificacion';
     }
+
     function isAuditor() {
-      return isSignedIn() && role() == 'auditor_sgc';
+      return isActiveUser() && userProfile().role == 'auditor_sgc';
     }
 
     // Documentos oficiales de DC y Organigramas: los auditores NO pueden descargar archivos
     match /documents/{allPaths=**} {
-      allow read: if isSignedIn() && !isAuditor();
+      allow read: if isActiveUser() && !isAuditor();
       allow write: if isAdmin();
     }
 
-    // Firmas digitales (imágenes PNG con sello de tiempo): solo Admin y propietario
+    // Firmas digitales (imágenes PNG/JPG con sello de tiempo): propietario activo o Admin Planificación
     match /signatures/{uid}/{fileName} {
-      allow read: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
-      allow write: if isAdmin() || (isSignedIn() && request.auth.uid == uid);
+      allow read: if isAdmin() || (isActiveUser() && request.auth.uid == uid);
+      allow write: if (isAdmin() || (isActiveUser() && request.auth.uid == uid))
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
     }
 
     // Bases de datos de colaboradores subidas para sincronización con IA
