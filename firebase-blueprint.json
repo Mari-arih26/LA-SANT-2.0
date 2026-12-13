@@ -1,0 +1,453 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil corporativo de usuario autenticado con rol RBAC y adscripción organizacional (contiene PII aislada).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "role": {
+          "type": "string",
+          "enum": [
+            "admin_planificacion",
+            "admin_captacion",
+            "gerente_area",
+            "colaborador",
+            "auditor_sgc"
+          ]
+        },
+        "gerenciaId": { "type": "string", "maxLength": 128 },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "positionId": { "type": "string", "maxLength": 128 },
+        "sede": { "type": "string", "maxLength": 150 },
+        "ci": { "type": "string", "maxLength": 32 },
+        "emailVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "title", "role", "emailVerified", "createdAt", "updatedAt"]
+    },
+    "Gerencia": {
+      "title": "Gerencia",
+      "description": "Gerencia o Dirección oficial con metadatos de organigrama P-G-GH-013 y firmas de validación.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sigla": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "fullCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "footerCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "direccionLibro6": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "sede": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "effectiveDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "lastUpdated": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "managerName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "managerEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "managerValidation": { "type": "object" },
+        "ghApproval": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "sigla",
+        "code",
+        "fullCode",
+        "footerCode",
+        "name",
+        "direccionLibro6",
+        "sede",
+        "version",
+        "effectiveDate",
+        "lastUpdated",
+        "status",
+        "managerName",
+        "managerEmail",
+        "managerValidation",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Position": {
+      "title": "Position",
+      "description": "Cargo organizacional perteneciente a una gerencia con oferta salarial y referencia a DC.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "gerenciaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "department": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "sede": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "level": {
+          "type": "string",
+          "enum": [
+            "Comité ejecutivo",
+            "Grupo gerencial",
+            "Coordinador/Supervisor",
+            "Especialista",
+            "Administrativo",
+            "Operativo"
+          ]
+        },
+        "bandaSG": { "type": "string", "maxLength": 20 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "isAdvisory": { "type": "boolean" },
+        "headcountBudget": { "type": "number" },
+        "dcId": { "type": "string", "maxLength": 128 },
+        "salaryOffer": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "code",
+        "title",
+        "gerenciaId",
+        "department",
+        "sede",
+        "level",
+        "headcountBudget",
+        "salaryOffer",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Colaborador activo de nómina con cédula (PII), correo y estado de firma de DC.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "ficha": { "type": "string", "maxLength": 40 },
+        "tipoNomina": { "type": "string", "maxLength": 60 },
+        "positionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "positionCode": { "type": "string", "maxLength": 60 },
+        "positionTitle": { "type": "string", "maxLength": 180 },
+        "gerenciaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gerenciaDpto": { "type": "string", "maxLength": 180 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "nacionalidad": { "type": "string", "maxLength": 10 },
+        "ci": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "fechaIngreso": { "type": "string", "maxLength": 40 },
+        "hireYear": { "type": "number" },
+        "bandaSG": { "type": "string", "maxLength": 20 },
+        "nivelLLS": { "type": "string", "maxLength": 60 },
+        "ceco": { "type": "string", "maxLength": 40 },
+        "descripcionCeco": { "type": "string", "maxLength": 160 },
+        "localidad": { "type": "string", "maxLength": 120 },
+        "sede": { "type": "string", "maxLength": 120 },
+        "nivelEduc": { "type": "string", "maxLength": 80 },
+        "profesion": { "type": "string", "maxLength": 120 },
+        "dcSigned": { "type": "boolean" },
+        "dcSignedAt": { "type": "string", "maxLength": 40 },
+        "movedPosition": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "positionId",
+        "gerenciaId",
+        "fullName",
+        "ci",
+        "email",
+        "hireYear",
+        "dcSigned",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JobDescription": {
+      "title": "JobDescription",
+      "description": "Descripción de Cargo oficial bajo formato E-G-GH-015#1 v.1 y procedimiento P-G-GH-015 v.4.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "formatCode": { "type": "string", "maxLength": 60 },
+        "procedureCode": { "type": "string", "maxLength": 60 },
+        "sgiCode": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "positionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "positionCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "suplente": { "type": "string", "maxLength": 180 },
+        "gerenciaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gerenciaName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "department": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "sede": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "level": {
+          "type": "string",
+          "enum": [
+            "Comité ejecutivo",
+            "Grupo gerencial",
+            "Coordinador/Supervisor",
+            "Especialista",
+            "Administrativo",
+            "Operativo"
+          ]
+        },
+        "reportsTo": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Nueva",
+            "Actualización en curso",
+            "Pendiente validación gerencial",
+            "Pendiente firma colaborador",
+            "Vigente",
+            "Obsoleta"
+          ]
+        },
+        "originDate": { "type": "string", "maxLength": 40 },
+        "validatedAt": { "type": "string", "maxLength": 40 },
+        "validatedBy": { "type": "string", "maxLength": 180 },
+        "elaboratedBy": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "reviewedByQuality": { "type": "string", "maxLength": 180 },
+        "approvedByCommittee": { "type": "string", "maxLength": 180 },
+        "purpose": { "type": "string", "maxLength": 4000 },
+        "finalidades": { "type": "array" },
+        "naturalezaAlcance": { "type": "object" },
+        "relaciones": { "type": "object" },
+        "perfil": { "type": "object" },
+        "managerValidation": { "type": "object" },
+        "collaboratorSignatures": { "type": "array" },
+        "managerChangeLogs": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "sgiCode",
+        "positionId",
+        "positionCode",
+        "title",
+        "gerenciaId",
+        "gerenciaName",
+        "department",
+        "sede",
+        "level",
+        "reportsTo",
+        "version",
+        "status",
+        "elaboratedBy",
+        "purpose",
+        "finalidades",
+        "naturalezaAlcance",
+        "relaciones",
+        "perfil",
+        "managerValidation",
+        "collaboratorSignatures",
+        "managerChangeLogs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TemporaryAccessGrant": {
+      "title": "TemporaryAccessGrant",
+      "description": "Ventana temporal auditada de edición para gerentes o firma de DC para colaboradores.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["gerente_dc_edit", "colaborador_dc_sign"] },
+        "targetUid": { "type": "string", "maxLength": 128 },
+        "targetEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "targetRole": { "type": "string", "enum": ["gerente_area", "colaborador"] },
+        "employeeId": { "type": "string", "maxLength": 128 },
+        "dcId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dcTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "gerenciaName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "grantedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "expiresAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "expiresAtTimestamp": { "type": "string", "format": "date-time" },
+        "active": { "type": "boolean" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "accessToken": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "type",
+        "targetEmail",
+        "targetName",
+        "targetRole",
+        "dcId",
+        "dcTitle",
+        "gerenciaName",
+        "grantedBy",
+        "grantedByUid",
+        "grantedAt",
+        "expiresAt",
+        "active",
+        "reason",
+        "accessToken",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrgChartHistoryItem": {
+      "title": "OrgChartHistoryItem",
+      "description": "Resguardo histórico inmutable (OBSOLETO) de un organigrama P-G-GH-013.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gerenciaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gerenciaCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "gerenciaName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "originDate": { "type": "string", "maxLength": 40 },
+        "archivedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "validatedBy": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "validatedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "totalPositions": { "type": "number" },
+        "totalEmployees": { "type": "number" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "nodesSnapshot": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "gerenciaId",
+        "gerenciaCode",
+        "gerenciaName",
+        "version",
+        "archivedAt",
+        "validatedBy",
+        "validatedAt",
+        "totalPositions",
+        "totalEmployees",
+        "summary",
+        "nodesSnapshot",
+        "createdAt"
+      ]
+    },
+    "DCHistoryItem": {
+      "title": "DCHistoryItem",
+      "description": "Resguardo histórico inmutable (OBSOLETO) de una Descripción de Cargo P-G-GH-015.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dcId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sgiCode": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "positionCode": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "gerenciaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gerenciaName": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "originDate": { "type": "string", "maxLength": 40 },
+        "validatedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "archivedAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "validatedBy": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "changeSummary": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "purpose": { "type": "string", "maxLength": 4000 },
+        "finalidades": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "dcId",
+        "sgiCode",
+        "positionCode",
+        "title",
+        "gerenciaId",
+        "gerenciaName",
+        "version",
+        "validatedAt",
+        "archivedAt",
+        "validatedBy",
+        "changeSummary",
+        "purpose",
+        "finalidades",
+        "createdAt"
+      ]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Registro inmutable append-only de auditoría SGC/SGI para todas las acciones críticas.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "actorRole": {
+          "type": "string",
+          "enum": [
+            "admin_planificacion",
+            "admin_captacion",
+            "gerente_area",
+            "colaborador",
+            "auditor_sgc"
+          ]
+        },
+        "action": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "entityCode": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "actorUid",
+        "timestamp",
+        "actorName",
+        "actorRole",
+        "action",
+        "entityType",
+        "entityCode",
+        "details",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfiles de usuario RBAC con PII aislada (solo propietario o admin_planificacion)."
+    },
+    "/gerencias/{gerenciaId}": {
+      "schema": { "$ref": "#/entities/Gerencia" },
+      "description": "Gerencias corporativas y estado de validación de organigramas P-G-GH-013."
+    },
+    "/positions/{positionId}": {
+      "schema": { "$ref": "#/entities/Position" },
+      "description": "Catálogo oficial de cargos organizacionales con bandas y oferta salarial."
+    },
+    "/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Nómina de colaboradores con CI (PII) y estatus de firma de Descripción de Cargo."
+    },
+    "/jobDescriptions/{dcId}": {
+      "schema": { "$ref": "#/entities/JobDescription" },
+      "description": "Descripciones de Cargo oficiales E-G-GH-015#1 con firmas gerenciales y de ocupantes."
+    },
+    "/temporaryAccess/{grantId}": {
+      "schema": { "$ref": "#/entities/TemporaryAccessGrant" },
+      "description": "Permisos temporales con caducidad controlada para edición gerencial o firma de colaborador."
+    },
+    "/orgChartHistory/{versionId}": {
+      "schema": { "$ref": "#/entities/OrgChartHistoryItem" },
+      "description": "Repositorio histórico inmutable de organigramas obsoletos."
+    },
+    "/dcHistory/{versionId}": {
+      "schema": { "$ref": "#/entities/DCHistoryItem" },
+      "description": "Repositorio histórico inmutable de Descripciones de Cargo obsoletas."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Bitácora inmutable append-only de eventos de auditoría SGC/SGI."
+    }
+  }
+}

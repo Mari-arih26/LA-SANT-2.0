@@ -22,8 +22,7 @@ import {
 } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import { ROLES, ROLE_META, getPermissions } from '../utils/rbac';
-import { isFirebaseConfigured } from '../firebase/config';
-import type { AppNotification, ModuleRoute, UserProfile } from '../types/hr';
+import type { AppNotification, ModuleRoute, SessionMode, UserProfile } from '../types/hr';
 
 interface NavCatalogItem {
   id: ModuleRoute;
@@ -46,6 +45,7 @@ const NAV_CATALOG: NavCatalogItem[] = [
 
 interface AppShellProps {
   user: UserProfile;
+  sessionMode: SessionMode;
   activeRoute: ModuleRoute;
   onNavigate: (route: ModuleRoute) => void;
   onLogout: () => void;
@@ -59,6 +59,7 @@ interface AppShellProps {
 
 export default function AppShell({
   user,
+  sessionMode,
   activeRoute,
   onNavigate,
   onLogout,
@@ -170,10 +171,10 @@ export default function AppShell({
           <div className="flex flex-col gap-2 border-t border-slate-200 p-3">
             {!collapsed && (
               <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 text-[11.5px] text-slate-600">
-                <Database size={14} className={isFirebaseConfigured ? 'text-[#0D9488]' : 'text-[#0F4C81]'} />
+                <Database size={14} className={sessionMode === 'firebase' ? 'text-[#0D9488]' : 'text-[#0F4C81]'} />
                 <div>
                   <div className="font-semibold text-slate-900">
-                    {isFirebaseConfigured ? 'Firebase Conectado' : 'Modo Demo Local'}
+                    {sessionMode === 'firebase' ? 'Firebase Cloud' : 'Modo Demo Local'}
                   </div>
                   <div className="text-[11px]">Caracas, VE · SGI v2.4</div>
                 </div>

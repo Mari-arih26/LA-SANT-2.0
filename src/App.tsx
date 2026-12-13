@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Timestamp } from 'firebase/firestore';
 import { CheckCircle2, Search, X } from 'lucide-react';
 import AuthScreen from './components/AuthScreen';
 import AppShell from './components/AppShell';
@@ -20,13 +21,16 @@ import {
   isGrantActive,
 } from './utils/rbac';
 import {
-  loadAllCollections,
+  loadRoleScopedCollections,
   saveLocalState,
   resetLocalDemoState,
   restoreSavedSession,
   logoutSession,
-  persistDocument,
+  createCloudDocument,
+  updateCloudDocument,
   appendAuditLogToCloud,
+  persistDatabaseSyncToCloud,
+  seedInitialCatalogToCloud,
   uploadSignatureImage,
 } from './services/dataStore';
 import type {
@@ -41,6 +45,7 @@ import type {
   OrgChartHistoryItem,
   Position,
   SalaryOffer,
+  SessionMode,
   SignaturePayload,
   TemporaryAccessGrant,
   UserProfile,
@@ -93,12 +98,20 @@ function bumpVersion(verStr = 'v.1'): string {
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [sessionMode, setSessionMode] = useState<SessionMode>('demo');
   const [authReady, setAuthReady] = useState(false);
   const [state, setState] = useState<AppState | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
+  const [fatalError, setFatalError] = useState<Error | null>(null);
   const [activeRoute, setActiveRoute] = useState<ModuleRoute>('dashboard');
   const [selectedDcToOpen, setSelectedDcToOpen] = useState<string | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const autoSeededRef = useRef(false);
+
+  if (fatalError) {
+    throw fatalError;
+  }
 
   const showToast = (message: string) => {
     setToast(message);
@@ -111,23 +124,77 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' });
   }, [activeRoute, user?.uid]);
 
+  // Auth Readiness Gate: restore session BEFORE any Firestore data reads
   useEffect(() => {
-    const unsub = restoreSavedSession((restoredUser) => {
-      setUser(restoredUser);
-      if (restoredUser) {
-        setActiveRoute(ROLE_META[restoredUser.role]?.defaultRoute ?? 'dashboard');
+    const unsub = restoreSavedSession((restored) => {
+      if (restored.user && restored.mode) {
+        setUser(restored.user);
+        setSessionMode(restored.mode);
+        setActiveRoute(ROLE_META[restored.user.role]?.defaultRoute ?? 'dashboard');
+      } else {
+        setUser(null);
+        setState(null);
       }
       setAuthReady(true);
     });
-    loadAllCollections().then((data) => setState(data));
     return () => unsub();
   }, []);
+
+  // Load role-scoped collections strictly AFTER authReady && user
+  useEffect(() => {
+    if (!authReady || !user) return;
+    let cancelled = false;
+
+    const load = async () => {
+      setLoadingData(true);
+      try {
+        let data = await loadRoleScopedCollections(user, sessionMode);
+        if (
+          !cancelled &&
+          sessionMode === 'firebase' &&
+          user.role === ROLES.ADMIN_PLANIFICACION &&
+          data.gerencias.length === 0 &&
+          !autoSeededRef.current
+        ) {
+          autoSeededRef.current = true;
+          data = await seedInitialCatalogToCloud(user);
+          if (!cancelled) {
+            showToast('Catálogo inicial SGI sincronizado automáticamente en Cloud Firestore.');
+          }
+        }
+        if (!cancelled) {
+          setState(data);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingData(false);
+        }
+      }
+    };
+
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user?.uid, user?.role, sessionMode]);
+
+  const runCloudMutation = (op: Promise<void>) => {
+    void op.catch((err) => {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    });
+  };
 
   const updateState = (updater: AppState | ((prev: AppState) => AppState)) => {
     setState((prev) => {
       if (!prev) return prev;
       const next = typeof updater === 'function' ? updater(prev) : updater;
-      saveLocalState(next);
+      if (sessionMode === 'demo') {
+        saveLocalState(next);
+      }
       return next;
     });
   };
@@ -141,6 +208,7 @@ export default function App() {
     if (!user) return null;
     const entry: AuditLogEntry = {
       id: `aud-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      actorUid: user.uid,
       timestamp: new Date().toISOString(),
       actorName: user.displayName,
       actorRole: user.role,
@@ -149,21 +217,36 @@ export default function App() {
       entityCode,
       details,
     };
-    void appendAuditLogToCloud(entry);
+    runCloudMutation(appendAuditLogToCloud(entry, sessionMode));
     return entry;
   };
 
-  const handleAuthenticated = (loggedUser: UserProfile) => {
+  const handleAuthenticated = (loggedUser: UserProfile, mode: SessionMode) => {
+    setSessionMode(mode);
     setUser(loggedUser);
     setActiveRoute(ROLE_META[loggedUser.role]?.defaultRoute ?? 'dashboard');
-    showToast(`Bienvenido/a, ${loggedUser.displayName}. Sesión verificada.`);
+    showToast(
+      `Bienvenido/a, ${loggedUser.displayName}. Sesión ${mode === 'firebase' ? 'Firebase Cloud' : 'Demo Local'} activa.`
+    );
   };
 
   const handleLogout = async () => {
     await logoutSession();
     setUser(null);
+    setState(null);
     setGlobalSearch('');
     setSelectedDcToOpen(null);
+  };
+
+  const handleSeedCloudCatalog = async () => {
+    if (!user || sessionMode !== 'firebase') return;
+    try {
+      const fresh = await seedInitialCatalogToCloud(user);
+      setState(fresh);
+      showToast('Catálogo oficial SGI cargado y sincronizado en Cloud Firestore.');
+    } catch (err) {
+      setFatalError(err instanceof Error ? err : new Error(String(err)));
+    }
   };
 
   const permissions = useMemo(() => (user ? getPermissions(user.role) : null), [user]);
@@ -185,7 +268,12 @@ export default function App() {
 
   const handleValidateOrgChart = async (gerenciaId: string, sigPayload: SignaturePayload) => {
     if (!user || !state) return;
-    const signatureUrl = await uploadSignatureImage(user.uid, `org_${gerenciaId}`, sigPayload.signatureDataUrl);
+    const signatureUrl = await uploadSignatureImage(
+      user.uid,
+      `org_${gerenciaId}`,
+      sigPayload.signatureDataUrl,
+      sessionMode
+    );
     const ger = state.gerencias.find((g) => g.id === gerenciaId);
     const validationObj = {
       validated: true,
@@ -194,6 +282,7 @@ export default function App() {
       signatureDataUrl: signatureUrl,
       verificationHash: sigPayload.hash,
     };
+    const nextStatus = 'Revisado por Gerente (Listo para aprobar GH)';
     const auditEntry = logAudit(
       'ORGANIGRAMA_REVISADO_GERENTE',
       'Organigrama',
@@ -201,24 +290,33 @@ export default function App() {
       `${user.displayName} firmó el recuadro "Revisado por" del organigrama ${ger?.fullCode ?? ''}.`
     );
 
-    updateState((prev) => {
-      const nextGerencias = prev.gerencias.map((g) =>
+    runCloudMutation(
+      updateCloudDocument(
+        'gerencias',
+        gerenciaId,
+        {
+          managerValidation: validationObj,
+          lastUpdated: sigPayload.signedAt,
+          status: nextStatus,
+        },
+        sessionMode
+      )
+    );
+
+    updateState((prev) => ({
+      ...prev,
+      gerencias: prev.gerencias.map((g) =>
         g.id === gerenciaId
           ? {
               ...g,
               managerValidation: validationObj,
               lastUpdated: sigPayload.signedAt,
-              status: 'Revisado por Gerente (Listo para aprobar GH)',
+              status: nextStatus,
             }
           : g
-      );
-      void persistDocument('gerencias', gerenciaId, nextGerencias.find((g) => g.id === gerenciaId));
-      return {
-        ...prev,
-        gerencias: nextGerencias,
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+      ),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
     showToast('Firma de revisión estampada. Gestión Humana ya puede aprobarlo y guardarlo como versión vigente.');
   };
 
@@ -228,6 +326,12 @@ export default function App() {
     if (!ger) return;
     const gerPositions = state.positions.filter((p) => p.gerenciaId === gerenciaId);
     const gerEmployees = state.employees.filter((e) => e.gerenciaId === gerenciaId);
+    const effectiveDate = new Date().toISOString().slice(0, 10);
+    const ghApproval = {
+      approved: true,
+      approvedBy: user.displayName,
+      approvedAt: new Date().toISOString(),
+    };
 
     const archivedSnapshot: OrgChartHistoryItem = {
       id: `orghist-${Date.now()}`,
@@ -236,7 +340,7 @@ export default function App() {
       gerenciaName: ger.name,
       version: ger.version,
       createdAt: ger.effectiveDate,
-      archivedAt: new Date().toISOString().slice(0, 10),
+      archivedAt: effectiveDate,
       validatedBy: ger.managerValidation.validatedBy ?? ger.managerName,
       validatedAt: ger.managerValidation.validatedAt ?? new Date().toISOString(),
       totalPositions: gerPositions.length,
@@ -257,26 +361,28 @@ export default function App() {
       `Gestión Humana aprobó y oficializó ${ger.fullCode} como versión vigente.`
     );
 
-    updateState((prev) => {
-      const nextGerencias = prev.gerencias.map((g) =>
-        g.id === gerenciaId
-          ? {
-              ...g,
-              status: 'Vigente',
-              effectiveDate: new Date().toISOString().slice(0, 10),
-              ghApproval: { approved: true, approvedBy: user.displayName, approvedAt: new Date().toISOString() },
-            }
-          : g
-      );
-      void persistDocument('gerencias', gerenciaId, nextGerencias.find((g) => g.id === gerenciaId));
-      void persistDocument('orgChartHistory', archivedSnapshot.id, archivedSnapshot);
-      return {
-        ...prev,
-        gerencias: nextGerencias,
-        orgChartHistory: [archivedSnapshot, ...prev.orgChartHistory],
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    runCloudMutation(
+      updateCloudDocument(
+        'gerencias',
+        gerenciaId,
+        { status: 'Vigente', effectiveDate, ghApproval },
+        sessionMode
+      )
+    );
+    runCloudMutation(
+      createCloudDocument('orgChartHistory', archivedSnapshot.id, archivedSnapshot, sessionMode, {
+        appendOnly: true,
+      })
+    );
+
+    updateState((prev) => ({
+      ...prev,
+      gerencias: prev.gerencias.map((g) =>
+        g.id === gerenciaId ? { ...g, status: 'Vigente', effectiveDate, ghApproval } : g
+      ),
+      orgChartHistory: [archivedSnapshot, ...prev.orgChartHistory],
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
     showToast(`Organigrama ${ger.fullCode} aprobado por Gestión Humana y guardado como vigente.`);
   };
 
@@ -292,6 +398,26 @@ export default function App() {
       `Registró el cargo "${newPos.title}" (${newPos.level}) en ${ger?.name ?? ''}. Pendiente por crear DC.`
     );
 
+    runCloudMutation(createCloudDocument('positions', id, newPos, sessionMode));
+
+    if (ger) {
+      const nextVer = bumpVersion(ger.version);
+      const gerUpdate = {
+        version: nextVer,
+        fullCode: `${ger.code}-${nextVer}`,
+        status: 'Pendiente validación gerencial',
+        managerValidation: {
+          validated: false,
+          validatedBy: null,
+          validatedAt: null,
+          signatureDataUrl: null,
+          verificationHash: null,
+        },
+        ghApproval: { approved: false, approvedBy: null, approvedAt: null },
+      };
+      runCloudMutation(updateCloudDocument('gerencias', ger.id, gerUpdate, sessionMode));
+    }
+
     updateState((prev) => {
       const nextGerencias = prev.gerencias.map((g) => {
         if (g.id !== newPos.gerenciaId) return g;
@@ -301,11 +427,16 @@ export default function App() {
           version: nextVer,
           fullCode: `${g.code}-${nextVer}`,
           status: 'Pendiente validación gerencial',
-          managerValidation: { validated: false, validatedBy: null, validatedAt: null, signatureDataUrl: null, verificationHash: null },
+          managerValidation: {
+            validated: false,
+            validatedBy: null,
+            validatedAt: null,
+            signatureDataUrl: null,
+            verificationHash: null,
+          },
           ghApproval: { approved: false, approvedBy: null, approvedAt: null },
         };
       });
-      void persistDocument('positions', id, newPos);
       return {
         ...prev,
         positions: [...prev.positions, newPos],
@@ -325,15 +456,14 @@ export default function App() {
       pos?.code ?? positionId,
       `Actualizó oferta salarial de ${pos?.title ?? ''}: ${salaryOffer.currency} ${salaryOffer.min}–${salaryOffer.max}.`
     );
-    updateState((prev) => {
-      const nextPositions = prev.positions.map((p) => (p.id === positionId ? { ...p, salaryOffer } : p));
-      void persistDocument('positions', positionId, nextPositions.find((p) => p.id === positionId));
-      return {
-        ...prev,
-        positions: nextPositions,
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+
+    runCloudMutation(updateCloudDocument('positions', positionId, { salaryOffer }, sessionMode));
+
+    updateState((prev) => ({
+      ...prev,
+      positions: prev.positions.map((p) => (p.id === positionId ? { ...p, salaryOffer } : p)),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
     showToast('Oferta salarial actualizada y visible inmediatamente en el Portal de Captación.');
   };
 
@@ -389,15 +519,15 @@ export default function App() {
       `Creó borrador oficial E-G-GH-015#1 (${newDC.sgiCode}) para "${pos.title}".`
     );
 
-    updateState((prev) => {
-      void persistDocument('jobDescriptions', newDcId, newDC);
-      return {
-        ...prev,
-        jobDescriptions: [newDC, ...prev.jobDescriptions],
-        positions: prev.positions.map((p) => (p.id === pos.id ? { ...p, dcId: newDcId } : p)),
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    runCloudMutation(createCloudDocument('jobDescriptions', newDcId, newDC, sessionMode));
+    runCloudMutation(updateCloudDocument('positions', pos.id, { dcId: newDcId }, sessionMode));
+
+    updateState((prev) => ({
+      ...prev,
+      jobDescriptions: [newDC, ...prev.jobDescriptions],
+      positions: prev.positions.map((p) => (p.id === pos.id ? { ...p, dcId: newDcId } : p)),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
     setSelectedDcToOpen(newDcId);
     setActiveRoute('descripciones');
     showToast(`Borrador oficial ${newDC.sgiCode} creado. Puede redactarlo con el Asistente de IA P-G-GH-015.`);
@@ -446,14 +576,42 @@ export default function App() {
         : `Gestión Humana guardó ${finalDC.sgiCode} (${finalDC.version}) · Estatus: ${finalDC.status}.`
     );
 
-    updateState((prev) => {
-      void persistDocument('jobDescriptions', finalDC.id, finalDC);
-      return {
-        ...prev,
-        jobDescriptions: prev.jobDescriptions.map((d) => (d.id === finalDC.id ? finalDC : d)),
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    const cloudPatch: Record<string, unknown> = isManagerEdit
+      ? {
+          suplente: finalDC.suplente ?? '',
+          reportsTo: finalDC.reportsTo,
+          purpose: finalDC.purpose,
+          finalidades: finalDC.finalidades,
+          naturalezaAlcance: finalDC.naturalezaAlcance,
+          relaciones: finalDC.relaciones,
+          perfil: finalDC.perfil,
+          managerChangeLogs: finalDC.managerChangeLogs,
+        }
+      : {
+          sgiCode: finalDC.sgiCode,
+          title: finalDC.title,
+          suplente: finalDC.suplente ?? '',
+          department: finalDC.department,
+          sede: finalDC.sede,
+          level: finalDC.level,
+          reportsTo: finalDC.reportsTo,
+          version: finalDC.version,
+          status: finalDC.status,
+          purpose: finalDC.purpose,
+          finalidades: finalDC.finalidades,
+          naturalezaAlcance: finalDC.naturalezaAlcance,
+          relaciones: finalDC.relaciones,
+          perfil: finalDC.perfil,
+          managerChangeLogs: finalDC.managerChangeLogs,
+        };
+
+    runCloudMutation(updateCloudDocument('jobDescriptions', finalDC.id, cloudPatch, sessionMode));
+
+    updateState((prev) => ({
+      ...prev,
+      jobDescriptions: prev.jobDescriptions.map((d) => (d.id === finalDC.id ? finalDC : d)),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
 
     showToast(
       isManagerEdit
@@ -466,23 +624,30 @@ export default function App() {
     if (!user || !state) return;
     const dc = state.jobDescriptions.find((d) => d.id === dcId);
     if (!dc) return;
-    const signatureUrl = await uploadSignatureImage(user.uid, `dc_mgr_${dcId}`, sigPayload.signatureDataUrl);
+    const signatureUrl = await uploadSignatureImage(
+      user.uid,
+      `dc_mgr_${dcId}`,
+      sigPayload.signatureDataUrl,
+      sessionMode
+    );
     const dateShort = sigPayload.signedAt.slice(0, 10);
     const hasEmployees = state.employees.some((e) => e.positionId === dc.positionId);
+    const nextStatus = hasEmployees ? DC_STATUSES.PENDIENTE_FIRMA : DC_STATUSES.VIGENTE;
+    const managerValidation = {
+      validated: true,
+      validatedBy: user.displayName,
+      validatedAt: sigPayload.signedAt,
+      signatureDataUrl: signatureUrl,
+      verificationHash: sigPayload.hash,
+    };
 
     const updatedDC: JobDescription = {
       ...dc,
       validatedAt: dateShort,
       validatedBy: user.displayName,
-      status: hasEmployees ? DC_STATUSES.PENDIENTE_FIRMA : DC_STATUSES.VIGENTE,
+      status: nextStatus,
       updatedAt: sigPayload.signedAt,
-      managerValidation: {
-        validated: true,
-        validatedBy: user.displayName,
-        validatedAt: sigPayload.signedAt,
-        signatureDataUrl: signatureUrl,
-        verificationHash: sigPayload.hash,
-      },
+      managerValidation,
     };
 
     const auditEntry = logAudit(
@@ -492,14 +657,25 @@ export default function App() {
       `${user.displayName} firmó "Revisado y Aprobado por" en ${dc.sgiCode} (${dc.version}).`
     );
 
-    updateState((prev) => {
-      void persistDocument('jobDescriptions', dcId, updatedDC);
-      return {
-        ...prev,
-        jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    runCloudMutation(
+      updateCloudDocument(
+        'jobDescriptions',
+        dcId,
+        {
+          validatedAt: dateShort,
+          validatedBy: user.displayName,
+          status: nextStatus,
+          managerValidation,
+        },
+        sessionMode
+      )
+    );
+
+    updateState((prev) => ({
+      ...prev,
+      jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
     showToast(`DC ${dc.sgiCode} aprobada gerencialmente.`);
   };
 
@@ -509,7 +685,12 @@ export default function App() {
     const emp = state.employees.find((e) => e.id === employeeId);
     if (!dc || !emp) return;
 
-    const signatureUrl = await uploadSignatureImage(user.uid, `dc_emp_${dcId}_${employeeId}`, sigPayload.signatureDataUrl);
+    const signatureUrl = await uploadSignatureImage(
+      user.uid,
+      `dc_emp_${dcId}_${employeeId}`,
+      sigPayload.signatureDataUrl,
+      sessionMode
+    );
     const newSigRecord = {
       employeeId: emp.id,
       employeeName: emp.fullName,
@@ -526,11 +707,12 @@ export default function App() {
     ];
     const totalOcc = state.employees.filter((e) => e.positionId === dc.positionId).length;
     const allSigned = totalOcc > 0 && nextSigs.length >= totalOcc;
+    const nextStatus = allSigned && dc.managerValidation.validated ? DC_STATUSES.VIGENTE : dc.status;
 
     const updatedDC: JobDescription = {
       ...dc,
       collaboratorSignatures: nextSigs,
-      status: allSigned && dc.managerValidation.validated ? DC_STATUSES.VIGENTE : dc.status,
+      status: nextStatus,
       updatedAt: sigPayload.signedAt,
     };
 
@@ -541,17 +723,31 @@ export default function App() {
       `${emp.fullName} estampó firma digital en recuadro "Ocupante" (${sigPayload.hash}).`
     );
 
-    updateState((prev) => {
-      void persistDocument('jobDescriptions', dcId, updatedDC);
-      return {
-        ...prev,
-        jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
-        employees: prev.employees.map((e) =>
-          e.id === employeeId ? { ...e, dcSigned: true, dcSignedAt: sigPayload.signedAt } : e
-        ),
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    runCloudMutation(
+      updateCloudDocument(
+        'jobDescriptions',
+        dcId,
+        { collaboratorSignatures: nextSigs, status: nextStatus },
+        sessionMode
+      )
+    );
+    runCloudMutation(
+      updateCloudDocument(
+        'employees',
+        employeeId,
+        { dcSigned: true, dcSignedAt: sigPayload.signedAt },
+        sessionMode
+      )
+    );
+
+    updateState((prev) => ({
+      ...prev,
+      jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
+      employees: prev.employees.map((e) =>
+        e.id === employeeId ? { ...e, dcSigned: true, dcSignedAt: sigPayload.signedAt } : e
+      ),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
     showToast(`Firma digital de Ocupante registrada (${sigPayload.hash}).`);
   };
 
@@ -579,13 +775,20 @@ export default function App() {
       finalidades: dc.finalidades,
     };
 
+    const resetValidation = {
+      validated: false,
+      validatedBy: null,
+      validatedAt: null,
+      signatureDataUrl: null,
+    };
+
     const bumpedDC: JobDescription = {
       ...dc,
       version: nextVer,
       status: DC_STATUSES.ACTUALIZACION,
       validatedAt: null,
       validatedBy: null,
-      managerValidation: { validated: false, validatedBy: null, validatedAt: null, signatureDataUrl: null },
+      managerValidation: resetValidation,
       updatedAt: new Date().toISOString(),
     };
 
@@ -596,16 +799,30 @@ export default function App() {
       `Versión ${dc.version} sellada como OBSOLETO y archivada; abierta nueva versión ${nextVer}.`
     );
 
-    updateState((prev) => {
-      void persistDocument('dcHistory', archived.id, archived);
-      void persistDocument('jobDescriptions', dcId, bumpedDC);
-      return {
-        ...prev,
-        dcHistory: [archived, ...prev.dcHistory],
-        jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? bumpedDC : d)),
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    runCloudMutation(
+      createCloudDocument('dcHistory', archived.id, archived, sessionMode, { appendOnly: true })
+    );
+    runCloudMutation(
+      updateCloudDocument(
+        'jobDescriptions',
+        dcId,
+        {
+          version: nextVer,
+          status: DC_STATUSES.ACTUALIZACION,
+          validatedAt: null,
+          validatedBy: null,
+          managerValidation: resetValidation,
+        },
+        sessionMode
+      )
+    );
+
+    updateState((prev) => ({
+      ...prev,
+      dcHistory: [archived, ...prev.dcHistory],
+      jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? bumpedDC : d)),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
     showToast(`Versión ${dc.version} sellada como OBSOLETO. Editando ahora ${nextVer}.`);
   };
 
@@ -641,11 +858,45 @@ export default function App() {
         };
       });
 
+    const updatedGerencias = state.gerencias
+      .filter((g) => touchedSet.has(g.id))
+      .map((g) => {
+        const nextVer = bumpVersion(g.version);
+        return {
+          ...g,
+          version: nextVer,
+          fullCode: `${g.code}-${nextVer}`,
+          status: 'Pendiente validación gerencial',
+          lastUpdated: new Date().toISOString(),
+          managerValidation: {
+            validated: false,
+            validatedBy: null,
+            validatedAt: null,
+            signatureDataUrl: null,
+            verificationHash: null,
+          },
+          ghApproval: { approved: false, approvedBy: null, approvedAt: null },
+        };
+      });
+
     const auditEntry = logAudit(
       'BD_SINCRONIZADA_IA',
       'Organigrama / Nómina',
       sourceLabel,
       `Sincronización Libro6 IA: +${reconciliation.newPositionsToCreate.length} cargos nuevos, +${reconciliation.newHires.length} ingresos, ${reconciliation.vacanciesDetected.length} vacantes detectadas.`
+    );
+
+    runCloudMutation(
+      persistDatabaseSyncToCloud(
+        {
+          updatedGerencias,
+          newPositions: reconciliation.newPositionsToCreate,
+          updatedEmployees: reconciliation.updatedEmployees,
+          newHires: reconciliation.newHires,
+          newOrgArchives,
+        },
+        sessionMode
+      )
     );
 
     updateState((prev) => {
@@ -655,19 +906,8 @@ export default function App() {
         ...reconciliation.updatedEmployees,
         ...reconciliation.newHires,
       ];
-      const nextGerencias = prev.gerencias.map((g) => {
-        if (!touchedSet.has(g.id)) return g;
-        const nextVer = bumpVersion(g.version);
-        return {
-          ...g,
-          version: nextVer,
-          fullCode: `${g.code}-${nextVer}`,
-          status: 'Pendiente validación gerencial',
-          lastUpdated: new Date().toISOString(),
-          managerValidation: { validated: false, validatedBy: null, validatedAt: null, signatureDataUrl: null, verificationHash: null },
-          ghApproval: { approved: false, approvedBy: null, approvedAt: null },
-        };
-      });
+      const updatedMap = new Map(updatedGerencias.map((g) => [g.id, g]));
+      const nextGerencias = prev.gerencias.map((g) => updatedMap.get(g.id) ?? g);
 
       return {
         ...prev,
@@ -685,6 +925,7 @@ export default function App() {
   const handleGrantAccess = (input: NewTempAccessInput) => {
     if (!user) return;
     const nowMs = Date.now();
+    const expiresDate = new Date(nowMs + input.durationHours * 3600 * 1000);
     const tokenPrefix = input.type === 'gerente_dc_edit' ? 'LS-GER' : 'LS-SIGN';
     const newGrant: TemporaryAccessGrant = {
       id: `grant-${nowMs}`,
@@ -697,8 +938,9 @@ export default function App() {
       dcTitle: input.dcTitle,
       gerenciaName: input.gerenciaName,
       grantedBy: user.displayName,
+      grantedByUid: user.uid,
       grantedAt: new Date(nowMs).toISOString(),
-      expiresAt: new Date(nowMs + input.durationHours * 3600 * 1000).toISOString(),
+      expiresAt: expiresDate.toISOString(),
       active: true,
       reason: input.reason,
       accessToken: `${tokenPrefix}-${Math.floor(1000 + Math.random() * 8999)}`,
@@ -711,14 +953,20 @@ export default function App() {
       `Habilitó acceso temporal (${input.durationHours}h) a ${input.targetName} sobre "${input.dcTitle}".`
     );
 
-    updateState((prev) => {
-      void persistDocument('temporaryAccess', newGrant.id, newGrant);
-      return {
-        ...prev,
-        temporaryAccess: [newGrant, ...prev.temporaryAccess],
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    runCloudMutation(
+      createCloudDocument('temporaryAccess', newGrant.id, newGrant, sessionMode, {
+        extraFields: {
+          grantedByUid: user.uid,
+          expiresAtTimestamp: Timestamp.fromDate(expiresDate),
+        },
+      })
+    );
+
+    updateState((prev) => ({
+      ...prev,
+      temporaryAccess: [newGrant, ...prev.temporaryAccess],
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
     showToast(`Acceso temporal habilitado para ${input.targetName} (${input.durationHours}h).`);
   };
 
@@ -731,6 +979,9 @@ export default function App() {
       g?.accessToken ?? grantId,
       `Revocó anticipadamente el acceso temporal de ${g?.targetName ?? ''}.`
     );
+
+    runCloudMutation(updateCloudDocument('temporaryAccess', grantId, { active: false }, sessionMode));
+
     updateState((prev) => ({
       ...prev,
       temporaryAccess: prev.temporaryAccess.map((x) => (x.id === grantId ? { ...x, active: false } : x)),
@@ -743,13 +994,28 @@ export default function App() {
     if (!state) return;
     const g = state.temporaryAccess.find((x) => x.id === grantId);
     if (!g) return;
-    const newExp = new Date(new Date(g.expiresAt).getTime() + extraHours * 3600 * 1000).toISOString();
+    const newExpDate = new Date(new Date(g.expiresAt).getTime() + extraHours * 3600 * 1000);
+    const newExp = newExpDate.toISOString();
     const auditEntry = logAudit(
       'PERMISO_TEMPORAL_EXTENDIDO',
       'Acceso Temporal',
       g.accessToken,
       `Extendió +${extraHours}h el acceso temporal de ${g.targetName}.`
     );
+
+    runCloudMutation(
+      updateCloudDocument(
+        'temporaryAccess',
+        grantId,
+        {
+          expiresAt: newExp,
+          expiresAtTimestamp: Timestamp.fromDate(newExpDate),
+          active: true,
+        },
+        sessionMode
+      )
+    );
+
     updateState((prev) => ({
       ...prev,
       temporaryAccess: prev.temporaryAccess.map((x) =>
@@ -836,10 +1102,10 @@ export default function App() {
     return { dcs };
   }, [state, user, globalSearch]);
 
-  if (!authReady || !state) {
+  if (!authReady) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">
-        Cargando plataforma de Gestión Humana — Laboratorios La Santé C.A....
+        Verificando sesión corporativa — Laboratorios La Santé C.A....
       </div>
     );
   }
@@ -848,10 +1114,19 @@ export default function App() {
     return <AuthScreen onAuthenticated={handleAuthenticated} />;
   }
 
+  if (loadingData || !state) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">
+        Sincronizando colecciones SGI ({sessionMode === 'firebase' ? 'Cloud Firestore' : 'Demo Local'})...
+      </div>
+    );
+  }
+
   return (
     <>
       <AppShell
         user={user}
+        sessionMode={sessionMode}
         activeRoute={activeRoute}
         onNavigate={handleNavigate}
         onLogout={handleLogout}
@@ -969,11 +1244,16 @@ export default function App() {
 
         {activeRoute === 'configuracion' && (
           <FirebaseConfigModule
+            sessionMode={sessionMode}
+            currentUser={user}
+            gerencias={state.gerencias}
             onResetDemoData={() => {
               const fresh = resetLocalDemoState();
               setState(fresh);
               showToast('Datos ficticios de demostración (modelo Libro6) restablecidos.');
             }}
+            onSeedCloudCatalog={handleSeedCloudCatalog}
+            onToast={showToast}
           />
         )}
       </AppShell>

@@ -10,6 +10,8 @@ export type RoleId =
   | 'colaborador'
   | 'auditor_sgc';
 
+export type SessionMode = 'firebase' | 'demo';
+
 export type ModuleRoute =
   | 'dashboard'
   | 'captacion'
@@ -154,6 +156,7 @@ export interface Position {
 
 export interface Employee {
   id: string;
+  uid?: string | null;
   ficha?: string;
   tipoNomina?: string;
   positionId: string;
@@ -266,6 +269,7 @@ export type TempAccessType = 'gerente_dc_edit' | 'colaborador_dc_sign';
 export interface TemporaryAccessGrant {
   id: string;
   type: TempAccessType;
+  targetUid?: string | null;
   targetEmail: string;
   targetName: string;
   targetRole: RoleId;
@@ -274,6 +278,7 @@ export interface TemporaryAccessGrant {
   dcTitle: string;
   gerenciaName: string;
   grantedBy: string;
+  grantedByUid?: string;
   grantedAt: string;
   expiresAt: string;
   active: boolean;
@@ -324,6 +329,7 @@ export interface DCHistoryItem {
 
 export interface AuditLogEntry {
   id: string;
+  actorUid?: string;
   timestamp: string;
   actorName: string;
   actorRole: RoleId;

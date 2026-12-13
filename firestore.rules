@@ -2,9 +2,38 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helpers de autenticación y rol
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'victoria152118@gmail.com';
+    }
+
+    function hasUserProfile() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
     }
 
     function userProfile() {
@@ -12,11 +41,11 @@ service cloud.firestore {
     }
 
     function hasRole(role) {
-      return isSignedIn() && userProfile().role == role;
+      return hasUserProfile() && userProfile().role == role;
     }
 
     function isAdminPlanificacion() {
-      return hasRole('admin_planificacion');
+      return isBootstrappedAdmin() || hasRole('admin_planificacion');
     }
 
     function isAdminCaptacion() {
@@ -35,102 +64,858 @@ service cloud.firestore {
       return hasRole('auditor_sgc');
     }
 
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptId(data, field) {
+      return !(field in data) || data[field] == null || isValidId(data[field]);
+    }
+
+    function isValidRole(role) {
+      return role in ['admin_planificacion', 'admin_captacion', 'gerente_area', 'colaborador', 'auditor_sgc'];
+    }
+
+    function isValidPositionLevel(level) {
+      return level in [
+        'Comité ejecutivo',
+        'Grupo gerencial',
+        'Coordinador/Supervisor',
+        'Especialista',
+        'Administrativo',
+        'Operativo'
+      ];
+    }
+
+    function isValidDCStatus(status) {
+      return status in [
+        'Nueva',
+        'Actualización en curso',
+        'Pendiente validación gerencial',
+        'Pendiente firma colaborador',
+        'Vigente',
+        'Obsoleta'
+      ];
+    }
+
+    function isValidManagerValidation(mv) {
+      return mv is map
+        && mv.keys().hasAll(['validated', 'validatedBy', 'validatedAt', 'signatureDataUrl'])
+        && mv.keys().hasOnly(['validated', 'validatedBy', 'validatedAt', 'signatureDataUrl', 'verificationHash'])
+        && mv.validated is bool
+        && (mv.validatedBy == null || isStr(mv.validatedBy, 200))
+        && (mv.validatedAt == null || isStr(mv.validatedAt, 60))
+        && (mv.signatureDataUrl == null || isStr(mv.signatureDataUrl, 150000))
+        && (!('verificationHash' in mv) || mv.verificationHash == null || isStr(mv.verificationHash, 120));
+    }
+
+    function isValidGHApproval(ga) {
+      return ga is map
+        && ga.keys().hasAll(['approved', 'approvedBy', 'approvedAt'])
+        && ga.keys().hasOnly(['approved', 'approvedBy', 'approvedAt'])
+        && ga.approved is bool
+        && (ga.approvedBy == null || isStr(ga.approvedBy, 200))
+        && (ga.approvedAt == null || isStr(ga.approvedAt, 60));
+    }
+
+    function isValidSalaryOffer(so) {
+      return so is map
+        && so.keys().hasAll(['currency', 'min', 'max', 'packageNotes'])
+        && so.keys().hasOnly(['currency', 'min', 'max', 'packageNotes'])
+        && isNonEmptyStr(so.currency, 16)
+        && so.min is number && so.min >= 0 && so.min <= 1000000
+        && so.max is number && so.max >= so.min && so.max <= 1000000
+        && isStr(so.packageNotes, 1000);
+    }
+
+    function isValidFinalidadesList(list) {
+      return list is list
+        && list.size() <= 40
+        && (list.size() == 0 || (
+          list[0] is map
+          && list[0].keys().hasAll(['accionFuncion', 'resultado'])
+          && list[0].keys().hasOnly(['accionFuncion', 'resultado'])
+          && isStr(list[0].accionFuncion, 2000)
+          && isStr(list[0].resultado, 2000)
+        ));
+    }
+
+    function isValidCollaboratorSignatures(list) {
+      return list is list
+        && list.size() <= 100
+        && (list.size() == 0 || (
+          list[0] is map
+          && list[0].keys().hasAll(['employeeId', 'employeeName', 'ci', 'email', 'signedAt', 'signatureDataUrl', 'hash'])
+          && list[0].keys().hasOnly(['employeeId', 'employeeName', 'ci', 'email', 'signedAt', 'signatureDataUrl', 'hash'])
+          && isValidId(list[0].employeeId)
+          && isNonEmptyStr(list[0].employeeName, 160)
+          && isNonEmptyStr(list[0].ci, 32)
+          && isNonEmptyStr(list[0].email, 254)
+          && isNonEmptyStr(list[0].signedAt, 60)
+          && isNonEmptyStr(list[0].signatureDataUrl, 150000)
+          && isNonEmptyStr(list[0].hash, 120)
+        ));
+    }
+
+    function isValidManagerChangeLogs(list) {
+      return list is list
+        && list.size() <= 200
+        && (list.size() == 0 || (
+          list[0] is map
+          && list[0].keys().hasAll(['id', 'changedBy', 'changedByEmail', 'timestamp', 'field', 'fieldLabel', 'oldValue', 'newValue'])
+          && list[0].keys().hasOnly(['id', 'changedBy', 'changedByEmail', 'timestamp', 'field', 'fieldLabel', 'oldValue', 'newValue'])
+          && isNonEmptyStr(list[0].id, 128)
+          && isNonEmptyStr(list[0].changedBy, 160)
+          && isNonEmptyStr(list[0].changedByEmail, 254)
+          && isNonEmptyStr(list[0].timestamp, 60)
+          && isNonEmptyStr(list[0].field, 120)
+          && isNonEmptyStr(list[0].fieldLabel, 160)
+          && isStr(list[0].oldValue, 4000)
+          && isStr(list[0].newValue, 4000)
+        ));
+    }
+
+    function isValidNodesSnapshot(list) {
+      return list is list
+        && list.size() <= 200
+        && (list.size() == 0 || (
+          list[0] is map
+          && list[0].keys().hasAll(['code', 'title', 'level', 'occupants'])
+          && list[0].keys().hasOnly(['code', 'title', 'level', 'occupants'])
+          && isNonEmptyStr(list[0].code, 60)
+          && isNonEmptyStr(list[0].title, 180)
+          && isNonEmptyStr(list[0].level, 60)
+          && list[0].occupants is number && list[0].occupants >= 0 && list[0].occupants <= 10000
+        ));
+    }
+
     function hasActiveTempEditForDC(dcId) {
-      let grantId = request.auth.uid + '_' + dcId;
-      let grant = get(/databases/$(database)/documents/temporaryAccess/$(grantId)).data;
-      return grant.active == true
-        && grant.type == 'gerente_dc_edit'
-        && grant.expiresAt > request.time;
+      let grantPath = /databases/$(database)/documents/temporaryAccess/$(request.auth.uid + '_' + dcId);
+      return exists(grantPath)
+        && get(grantPath).data.active == true
+        && get(grantPath).data.type == 'gerente_dc_edit'
+        && get(grantPath).data.targetUid == request.auth.uid
+        && get(grantPath).data.dcId == dcId
+        && get(grantPath).data.expiresAtTimestamp > request.time;
     }
 
     function hasActiveTempSignForDC(dcId) {
-      let grantId = request.auth.uid + '_' + dcId;
-      let grant = get(/databases/$(database)/documents/temporaryAccess/$(grantId)).data;
-      return grant.active == true
-        && grant.type == 'colaborador_dc_sign'
-        && grant.expiresAt > request.time;
+      let grantPath = /databases/$(database)/documents/temporaryAccess/$(request.auth.uid + '_' + dcId);
+      return exists(grantPath)
+        && get(grantPath).data.active == true
+        && get(grantPath).data.type == 'colaborador_dc_sign'
+        && get(grantPath).data.targetUid == request.auth.uid
+        && get(grantPath).data.dcId == dcId
+        && get(grantPath).data.expiresAtTimestamp > request.time;
     }
 
-    // Perfiles de usuario (protege CI y datos de acceso)
+    // 3. Entity Validation Blueprints (NO existing() or diff() inside!)
+
+    function isValidUserProfile(data) {
+      return data is map
+        && data.keys().hasAll(['uid', 'email', 'displayName', 'title', 'role', 'emailVerified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'title', 'role', 'gerenciaId',
+          'employeeId', 'positionId', 'sede', 'ci', 'emailVerified', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isNonEmptyStr(data.email, 254)
+        && isNonEmptyStr(data.displayName, 150)
+        && isNonEmptyStr(data.title, 180)
+        && isValidRole(data.role)
+        && isOptId(data, 'gerenciaId')
+        && isOptId(data, 'employeeId')
+        && isOptId(data, 'positionId')
+        && isOptStr(data, 'sede', 150)
+        && isOptStr(data, 'ci', 32)
+        && data.emailVerified is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGerencia(data) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'sigla', 'code', 'fullCode', 'footerCode', 'name', 'direccionLibro6',
+          'sede', 'version', 'effectiveDate', 'lastUpdated', 'status', 'managerName',
+          'managerEmail', 'managerValidation', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'sigla', 'code', 'fullCode', 'footerCode', 'name', 'direccionLibro6',
+          'sede', 'version', 'effectiveDate', 'lastUpdated', 'status', 'managerName',
+          'managerEmail', 'managerValidation', 'ghApproval', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyStr(data.sigla, 20)
+        && isNonEmptyStr(data.code, 40)
+        && isNonEmptyStr(data.fullCode, 60)
+        && isNonEmptyStr(data.footerCode, 60)
+        && isNonEmptyStr(data.name, 180)
+        && isNonEmptyStr(data.direccionLibro6, 180)
+        && isNonEmptyStr(data.sede, 180)
+        && isNonEmptyStr(data.version, 20)
+        && isNonEmptyStr(data.effectiveDate, 40)
+        && isNonEmptyStr(data.lastUpdated, 60)
+        && isNonEmptyStr(data.status, 80)
+        && isNonEmptyStr(data.managerName, 150)
+        && isNonEmptyStr(data.managerEmail, 254)
+        && isValidManagerValidation(data.managerValidation)
+        && (!('ghApproval' in data) || data.ghApproval == null || isValidGHApproval(data.ghApproval))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPosition(data) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'code', 'title', 'gerenciaId', 'department', 'sede', 'level',
+          'headcountBudget', 'salaryOffer', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'code', 'title', 'gerenciaId', 'department', 'sede', 'level',
+          'bandaSG', 'parentId', 'isAdvisory', 'headcountBudget', 'dcId',
+          'salaryOffer', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isNonEmptyStr(data.code, 60)
+        && isNonEmptyStr(data.title, 180)
+        && isValidId(data.gerenciaId)
+        && isNonEmptyStr(data.department, 180)
+        && isNonEmptyStr(data.sede, 120)
+        && isValidPositionLevel(data.level)
+        && isOptStr(data, 'bandaSG', 20)
+        && isOptId(data, 'parentId')
+        && (!('isAdvisory' in data) || data.isAdvisory is bool)
+        && data.headcountBudget is number && data.headcountBudget >= 0 && data.headcountBudget <= 5000
+        && isOptId(data, 'dcId')
+        && isValidSalaryOffer(data.salaryOffer)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmployee(data) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'positionId', 'gerenciaId', 'fullName', 'ci', 'email',
+          'hireYear', 'dcSigned', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'uid', 'ficha', 'tipoNomina', 'positionId', 'positionCode',
+          'positionTitle', 'gerenciaId', 'gerenciaDpto', 'fullName', 'nacionalidad',
+          'ci', 'email', 'fechaIngreso', 'hireYear', 'bandaSG', 'nivelLLS',
+          'ceco', 'descripcionCeco', 'localidad', 'sede', 'nivelEduc',
+          'profesion', 'dcSigned', 'dcSignedAt', 'movedPosition', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isOptId(data, 'uid')
+        && isOptStr(data, 'ficha', 40)
+        && isOptStr(data, 'tipoNomina', 60)
+        && isValidId(data.positionId)
+        && isOptStr(data, 'positionCode', 60)
+        && isOptStr(data, 'positionTitle', 180)
+        && isValidId(data.gerenciaId)
+        && isOptStr(data, 'gerenciaDpto', 180)
+        && isNonEmptyStr(data.fullName, 150)
+        && isOptStr(data, 'nacionalidad', 10)
+        && isNonEmptyStr(data.ci, 32)
+        && isNonEmptyStr(data.email, 254)
+        && isOptStr(data, 'fechaIngreso', 40)
+        && data.hireYear is number && data.hireYear >= 1950 && data.hireYear <= 2100
+        && isOptStr(data, 'bandaSG', 20)
+        && isOptStr(data, 'nivelLLS', 60)
+        && isOptStr(data, 'ceco', 40)
+        && isOptStr(data, 'descripcionCeco', 160)
+        && isOptStr(data, 'localidad', 120)
+        && isOptStr(data, 'sede', 120)
+        && isOptStr(data, 'nivelEduc', 80)
+        && isOptStr(data, 'profesion', 120)
+        && data.dcSigned is bool
+        && isOptStr(data, 'dcSignedAt', 60)
+        && (!('movedPosition' in data) || data.movedPosition is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJobDescription(data) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'sgiCode', 'positionId', 'positionCode', 'title', 'gerenciaId',
+          'gerenciaName', 'department', 'sede', 'level', 'reportsTo', 'version',
+          'status', 'elaboratedBy', 'purpose', 'finalidades', 'naturalezaAlcance',
+          'relaciones', 'perfil', 'managerValidation', 'collaboratorSignatures',
+          'managerChangeLogs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'formatCode', 'procedureCode', 'sgiCode', 'positionId', 'positionCode',
+          'title', 'suplente', 'gerenciaId', 'gerenciaName', 'department', 'sede',
+          'level', 'reportsTo', 'version', 'status', 'originDate', 'validatedAt',
+          'validatedBy', 'elaboratedBy', 'reviewedByQuality', 'approvedByCommittee',
+          'purpose', 'finalidades', 'naturalezaAlcance', 'relaciones', 'perfil',
+          'managerValidation', 'collaboratorSignatures', 'managerChangeLogs',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isOptStr(data, 'formatCode', 60)
+        && isOptStr(data, 'procedureCode', 60)
+        && isNonEmptyStr(data.sgiCode, 80)
+        && isValidId(data.positionId)
+        && isNonEmptyStr(data.positionCode, 60)
+        && isNonEmptyStr(data.title, 180)
+        && isOptStr(data, 'suplente', 180)
+        && isValidId(data.gerenciaId)
+        && isNonEmptyStr(data.gerenciaName, 180)
+        && isNonEmptyStr(data.department, 180)
+        && isNonEmptyStr(data.sede, 160)
+        && isValidPositionLevel(data.level)
+        && isNonEmptyStr(data.reportsTo, 180)
+        && isNonEmptyStr(data.version, 20)
+        && isValidDCStatus(data.status)
+        && isOptStr(data, 'originDate', 40)
+        && isOptStr(data, 'validatedAt', 60)
+        && isOptStr(data, 'validatedBy', 180)
+        && isNonEmptyStr(data.elaboratedBy, 180)
+        && isOptStr(data, 'reviewedByQuality', 180)
+        && isOptStr(data, 'approvedByCommittee', 180)
+        && isStr(data.purpose, 4000)
+        && isValidFinalidadesList(data.finalidades)
+        && data.naturalezaAlcance is map
+        && data.naturalezaAlcance.keys().hasAll(['entorno', 'actividades', 'autoridadAutonomia', 'dimension', 'organizacion', 'otrosRoles'])
+        && data.naturalezaAlcance.keys().hasOnly(['entorno', 'actividades', 'autoridadAutonomia', 'dimension', 'organizacion', 'otrosRoles'])
+        && isStr(data.naturalezaAlcance.entorno, 4000)
+        && isStr(data.naturalezaAlcance.actividades, 4000)
+        && isStr(data.naturalezaAlcance.autoridadAutonomia, 4000)
+        && isStr(data.naturalezaAlcance.dimension, 4000)
+        && isStr(data.naturalezaAlcance.organizacion, 4000)
+        && isStr(data.naturalezaAlcance.otrosRoles, 4000)
+        && data.relaciones is map
+        && data.relaciones.keys().hasAll(['internas', 'externas'])
+        && data.relaciones.keys().hasOnly(['internas', 'externas'])
+        && isStr(data.relaciones.internas, 3000)
+        && isStr(data.relaciones.externas, 3000)
+        && data.perfil is map
+        && data.perfil.keys().hasAll(['nivelEducativo', 'experiencia', 'conocimientos', 'habilidades'])
+        && data.perfil.keys().hasOnly(['nivelEducativo', 'experiencia', 'conocimientos', 'habilidades'])
+        && isStr(data.perfil.nivelEducativo, 2000)
+        && isStr(data.perfil.experiencia, 2000)
+        && isStr(data.perfil.conocimientos, 3000)
+        && isStr(data.perfil.habilidades, 3000)
+        && isValidManagerValidation(data.managerValidation)
+        && isValidCollaboratorSignatures(data.collaboratorSignatures)
+        && isValidManagerChangeLogs(data.managerChangeLogs)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTemporaryAccess(data) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'type', 'targetEmail', 'targetName', 'targetRole', 'dcId',
+          'dcTitle', 'gerenciaName', 'grantedBy', 'grantedByUid', 'grantedAt',
+          'expiresAt', 'active', 'reason', 'accessToken', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'targetUid', 'targetEmail', 'targetName', 'targetRole',
+          'employeeId', 'dcId', 'dcTitle', 'gerenciaName', 'grantedBy', 'grantedByUid',
+          'grantedAt', 'expiresAt', 'expiresAtTimestamp', 'active', 'reason',
+          'accessToken', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.type in ['gerente_dc_edit', 'colaborador_dc_sign']
+        && isOptId(data, 'targetUid')
+        && isNonEmptyStr(data.targetEmail, 254)
+        && isNonEmptyStr(data.targetName, 150)
+        && data.targetRole in ['gerente_area', 'colaborador']
+        && isOptId(data, 'employeeId')
+        && isValidId(data.dcId)
+        && isNonEmptyStr(data.dcTitle, 180)
+        && isNonEmptyStr(data.gerenciaName, 180)
+        && isNonEmptyStr(data.grantedBy, 150)
+        && isValidId(data.grantedByUid)
+        && isNonEmptyStr(data.grantedAt, 60)
+        && isNonEmptyStr(data.expiresAt, 60)
+        && (!('expiresAtTimestamp' in data) || data.expiresAtTimestamp is timestamp)
+        && data.active is bool
+        && isNonEmptyStr(data.reason, 500)
+        && isNonEmptyStr(data.accessToken, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrgChartHistory(data) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'gerenciaId', 'gerenciaCode', 'gerenciaName', 'version',
+          'archivedAt', 'validatedBy', 'validatedAt', 'totalPositions',
+          'totalEmployees', 'summary', 'nodesSnapshot', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'gerenciaId', 'gerenciaCode', 'gerenciaName', 'version',
+          'originDate', 'archivedAt', 'validatedBy', 'validatedAt', 'totalPositions',
+          'totalEmployees', 'summary', 'nodesSnapshot', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.gerenciaId)
+        && isNonEmptyStr(data.gerenciaCode, 60)
+        && isNonEmptyStr(data.gerenciaName, 180)
+        && isNonEmptyStr(data.version, 20)
+        && isOptStr(data, 'originDate', 40)
+        && isNonEmptyStr(data.archivedAt, 60)
+        && isNonEmptyStr(data.validatedBy, 180)
+        && isNonEmptyStr(data.validatedAt, 60)
+        && data.totalPositions is number && data.totalPositions >= 0 && data.totalPositions <= 10000
+        && data.totalEmployees is number && data.totalEmployees >= 0 && data.totalEmployees <= 100000
+        && isNonEmptyStr(data.summary, 1000)
+        && isValidNodesSnapshot(data.nodesSnapshot)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDCHistory(data) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'dcId', 'sgiCode', 'positionCode', 'title', 'gerenciaId',
+          'gerenciaName', 'version', 'validatedAt', 'archivedAt', 'validatedBy',
+          'changeSummary', 'purpose', 'finalidades', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'dcId', 'sgiCode', 'positionCode', 'title', 'gerenciaId',
+          'gerenciaName', 'version', 'originDate', 'validatedAt', 'archivedAt',
+          'validatedBy', 'changeSummary', 'purpose', 'finalidades', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.dcId)
+        && isNonEmptyStr(data.sgiCode, 80)
+        && isNonEmptyStr(data.positionCode, 60)
+        && isNonEmptyStr(data.title, 180)
+        && isValidId(data.gerenciaId)
+        && isNonEmptyStr(data.gerenciaName, 180)
+        && isNonEmptyStr(data.version, 20)
+        && isOptStr(data, 'originDate', 40)
+        && isNonEmptyStr(data.validatedAt, 60)
+        && isNonEmptyStr(data.archivedAt, 60)
+        && isNonEmptyStr(data.validatedBy, 180)
+        && isNonEmptyStr(data.changeSummary, 1000)
+        && isStr(data.purpose, 4000)
+        && isValidFinalidadesList(data.finalidades)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'actorUid', 'timestamp', 'actorName', 'actorRole',
+          'action', 'entityType', 'entityCode', 'details', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'actorUid', 'timestamp', 'actorName', 'actorRole',
+          'action', 'entityType', 'entityCode', 'details', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.actorUid)
+        && data.actorUid == request.auth.uid
+        && isNonEmptyStr(data.timestamp, 60)
+        && isNonEmptyStr(data.actorName, 150)
+        && isValidRole(data.actorRole)
+        && isNonEmptyStr(data.action, 80)
+        && isNonEmptyStr(data.entityType, 80)
+        && isNonEmptyStr(data.entityCode, 120)
+        && isNonEmptyStr(data.details, 1000)
+        && data.createdAt is timestamp;
+    }
+
+    // 4. Collection Rules
+
+    // Perfiles de usuario (PII aislada: solo propietario o Admin Planificación)
     match /users/{uid} {
-      allow read: if isAdminPlanificacion() || (isSignedIn() && request.auth.uid == uid);
-      allow write: if isAdminPlanificacion();
+      allow get: if isVerifiedUser() && isValidId(uid) && (isOwner(uid) || isAdminPlanificacion());
+      allow list: if isVerifiedUser() && (isAdminPlanificacion() || existing().uid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdminPlanificacion()
+          || (
+            isOwner(uid)
+            && incoming().role == 'colaborador'
+            && (!('gerenciaId' in incoming()) || incoming().gerenciaId == null)
+            && (!('employeeId' in incoming()) || incoming().employeeId == null)
+            && (!('positionId' in incoming()) || incoming().positionId == null)
+            && incoming().email == request.auth.token.email
+            && incoming().emailVerified == true
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(uid)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdminPlanificacion()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'title', 'role', 'gerenciaId', 'employeeId',
+              'positionId', 'sede', 'ci', 'emailVerified', 'updatedAt'
+            ]))
+          || (isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'title', 'sede', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(uid) && isAdminPlanificacion();
     }
 
-    // Gerencias y Organigramas
+    // Gerencias y Organigramas P-G-GH-013
     match /gerencias/{gerenciaId} {
-      allow read: if isAdminPlanificacion() || isAuditor()
-        || (isGerenteArea() && userProfile().gerenciaId == gerenciaId);
-      allow create, delete: if isAdminPlanificacion();
-      // Los gerentes pueden únicamente registrar su firma de validación sobre su gerencia
-      allow update: if isAdminPlanificacion()
-        || (isGerenteArea()
+      allow get: if isVerifiedUser()
+        && isValidId(gerenciaId)
+        && (
+          isAdminPlanificacion()
+          || isAdminCaptacion()
+          || isAuditor()
+          || (isGerenteArea() && userProfile().gerenciaId == gerenciaId)
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          isAdminPlanificacion()
+          || isAdminCaptacion()
+          || isAuditor()
+          || (isGerenteArea() && existing().id == userProfile().gerenciaId)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(gerenciaId)
+        && isValidGerencia(incoming())
+        && incoming().id == gerenciaId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdminPlanificacion();
+
+      allow update: if isVerifiedUser()
+        && isValidId(gerenciaId)
+        && isValidGerencia(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdminPlanificacion()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'sigla', 'code', 'fullCode', 'footerCode', 'name', 'direccionLibro6',
+              'sede', 'version', 'effectiveDate', 'lastUpdated', 'status',
+              'managerName', 'managerEmail', 'managerValidation', 'ghApproval', 'updatedAt'
+            ]))
+          || (isGerenteArea()
             && userProfile().gerenciaId == gerenciaId
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['managerValidation', 'updatedAt']));
+            && incoming().managerValidation.validated == true
+            && incoming().status == 'Revisado por Gerente (Listo para aprobar GH)'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['managerValidation', 'lastUpdated', 'status', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(gerenciaId) && isAdminPlanificacion();
     }
 
-    // Cargos (incluye oferta salarial en subcolección protegida)
+    // Cargos Organizacionales (Positions)
     match /positions/{positionId} {
-      allow read: if isAdminPlanificacion() || isAdminCaptacion() || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
-      allow write: if isAdminPlanificacion();
+      allow get: if isVerifiedUser()
+        && isValidId(positionId)
+        && (
+          isAdminPlanificacion()
+          || isAdminCaptacion()
+          || isAuditor()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+        );
 
-      // Subcolección sensible: Oferta Salarial (solo Planificación y Captación)
-      match /compensation/{docId} {
-        allow read: if isAdminPlanificacion() || isAdminCaptacion();
-        allow write: if isAdminPlanificacion();
-      }
+      allow list: if isVerifiedUser()
+        && (
+          isAdminPlanificacion()
+          || isAdminCaptacion()
+          || isAuditor()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(positionId)
+        && isValidPosition(incoming())
+        && incoming().id == positionId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdminPlanificacion()
+        && exists(/databases/$(database)/documents/gerencias/$(incoming().gerenciaId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(positionId)
+        && isValidPosition(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdminPlanificacion()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'title', 'gerenciaId', 'department', 'sede', 'level',
+          'bandaSG', 'parentId', 'isAdvisory', 'headcountBudget', 'dcId',
+          'salaryOffer', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(positionId) && isAdminPlanificacion();
     }
 
-    // Colaboradores (contiene CI y datos sensibles: bloqueado a Captación y colaboradores ajenos)
+    // Colaboradores (contiene PII: CI y correo — bloqueado a Captación y Auditores)
     match /employees/{employeeId} {
-      allow read: if isAdminPlanificacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
-        || (isColaborador() && resource.data.uid == request.auth.uid);
-      allow write: if isAdminPlanificacion();
+      allow get: if isVerifiedUser()
+        && isValidId(employeeId)
+        && (
+          isAdminPlanificacion()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+          || (isColaborador() && (existing().uid == request.auth.uid || existing().email == request.auth.token.email))
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          isAdminPlanificacion()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+          || (isColaborador() && (existing().uid == request.auth.uid || existing().email == request.auth.token.email))
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(employeeId)
+        && isValidEmployee(incoming())
+        && incoming().id == employeeId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdminPlanificacion()
+        && exists(/databases/$(database)/documents/gerencias/$(incoming().gerenciaId))
+        && exists(/databases/$(database)/documents/positions/$(incoming().positionId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(employeeId)
+        && isValidEmployee(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdminPlanificacion()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'uid', 'ficha', 'tipoNomina', 'positionId', 'positionCode',
+              'positionTitle', 'gerenciaId', 'gerenciaDpto', 'fullName', 'nacionalidad',
+              'ci', 'email', 'fechaIngreso', 'hireYear', 'bandaSG', 'nivelLLS',
+              'ceco', 'descripcionCeco', 'localidad', 'sede', 'nivelEduc',
+              'profesion', 'dcSigned', 'dcSignedAt', 'movedPosition', 'updatedAt'
+            ]))
+          || (isColaborador()
+            && (existing().uid == request.auth.uid || existing().email == request.auth.token.email)
+            && incoming().dcSigned == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['dcSigned', 'dcSignedAt', 'updatedAt']))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(employeeId) && isAdminPlanificacion();
     }
 
-    // Descripciones de Cargo (DC)
+    // Descripciones de Cargo (DC E-G-GH-015#1)
     match /jobDescriptions/{dcId} {
-      allow read: if isAdminPlanificacion()
-        || isAdminCaptacion()
-        || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
-        || (isColaborador() && hasActiveTempSignForDC(dcId));
-      allow create, delete: if isAdminPlanificacion();
-      allow update: if isAdminPlanificacion()
-        || (isGerenteArea() && hasActiveTempEditForDC(dcId))
-        || (isColaborador()
-            && hasActiveTempSignForDC(dcId)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collaboratorSignatures', 'status', 'updatedAt']));
+      allow get: if isVerifiedUser()
+        && isValidId(dcId)
+        && (
+          isAdminPlanificacion()
+          || isAdminCaptacion()
+          || isAuditor()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+          || (isColaborador() && (hasActiveTempSignForDC(dcId) || existing().positionId == userProfile().positionId))
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          isAdminPlanificacion()
+          || isAdminCaptacion()
+          || isAuditor()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+          || (isColaborador() && existing().positionId == userProfile().positionId)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(dcId)
+        && isValidJobDescription(incoming())
+        && incoming().id == dcId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdminPlanificacion()
+        && exists(/databases/$(database)/documents/gerencias/$(incoming().gerenciaId))
+        && exists(/databases/$(database)/documents/positions/$(incoming().positionId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(dcId)
+        && isValidJobDescription(incoming())
+        && incoming().id == existing().id
+        && incoming().positionId == existing().positionId
+        && incoming().gerenciaId == existing().gerenciaId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Admin Planificación override (including terminal state correction)
+          (isAdminPlanificacion()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'formatCode', 'procedureCode', 'sgiCode', 'positionCode', 'title',
+              'suplente', 'gerenciaName', 'department', 'sede', 'level', 'reportsTo',
+              'version', 'status', 'originDate', 'validatedAt', 'validatedBy',
+              'elaboratedBy', 'reviewedByQuality', 'approvedByCommittee', 'purpose',
+              'finalidades', 'naturalezaAlcance', 'relaciones', 'perfil',
+              'managerValidation', 'collaboratorSignatures', 'managerChangeLogs', 'updatedAt'
+            ]))
+          // Terminal State Lock: non-admins cannot mutate Obsoleta DCs
+          || (existing().status != 'Obsoleta' && (
+            // Action: Gerente edits content under active temp grant
+            (isGerenteArea()
+              && existing().gerenciaId == userProfile().gerenciaId
+              && hasActiveTempEditForDC(dcId)
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'suplente', 'reportsTo', 'purpose', 'finalidades', 'naturalezaAlcance',
+                'relaciones', 'perfil', 'managerChangeLogs', 'updatedAt'
+              ]))
+            // Action: Gerente validates/approves DC
+            || (isGerenteArea()
+              && existing().gerenciaId == userProfile().gerenciaId
+              && incoming().managerValidation.validated == true
+              && incoming().status in ['Pendiente firma colaborador', 'Vigente']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'validatedAt', 'validatedBy', 'status', 'managerValidation', 'updatedAt'
+              ]))
+            // Action: Colaborador signs DC under active temp sign grant
+            || (isColaborador()
+              && hasActiveTempSignForDC(dcId)
+              && incoming().status in [existing().status, 'Vigente']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'collaboratorSignatures', 'status', 'updatedAt'
+              ]))
+          ))
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(dcId) && isAdminPlanificacion();
     }
 
     // Permisos Temporales (otorgados únicamente por Admin Planificación)
     match /temporaryAccess/{grantId} {
-      allow read: if isAdminPlanificacion()
-        || (isSignedIn() && resource.data.targetUid == request.auth.uid);
-      allow write: if isAdminPlanificacion();
+      allow get: if isVerifiedUser()
+        && isValidId(grantId)
+        && (
+          isAdminPlanificacion()
+          || existing().targetUid == request.auth.uid
+          || existing().targetEmail == request.auth.token.email
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          isAdminPlanificacion()
+          || existing().targetUid == request.auth.uid
+          || existing().targetEmail == request.auth.token.email
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(grantId)
+        && isValidTemporaryAccess(incoming())
+        && incoming().id == grantId
+        && incoming().grantedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdminPlanificacion()
+        && exists(/databases/$(database)/documents/jobDescriptions/$(incoming().dcId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(grantId)
+        && isValidTemporaryAccess(incoming())
+        && incoming().id == existing().id
+        && incoming().dcId == existing().dcId
+        && incoming().grantedByUid == existing().grantedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdminPlanificacion()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'active', 'expiresAt', 'expiresAtTimestamp', 'reason', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(grantId) && isAdminPlanificacion();
     }
 
-    // Repositorios Históricos (inmutables tras su creación, lectura para Admin/Auditor)
+    // Repositorio Histórico de Organigramas (inmutable append-only)
     match /orgChartHistory/{versionId} {
-      allow read: if isAdminPlanificacion() || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
-      allow create: if isAdminPlanificacion();
+      allow get: if isVerifiedUser()
+        && isValidId(versionId)
+        && (
+          isAdminPlanificacion()
+          || isAuditor()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          isAdminPlanificacion()
+          || isAuditor()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(versionId)
+        && isValidOrgChartHistory(incoming())
+        && incoming().id == versionId
+        && incoming().createdAt == request.time
+        && isAdminPlanificacion()
+        && exists(/databases/$(database)/documents/gerencias/$(incoming().gerenciaId));
+
       allow update, delete: if false;
     }
 
+    // Repositorio Histórico de Descripciones de Cargo (inmutable append-only)
     match /dcHistory/{versionId} {
-      allow read: if isAdminPlanificacion() || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
-      allow create: if isAdminPlanificacion();
+      allow get: if isVerifiedUser()
+        && isValidId(versionId)
+        && (
+          isAdminPlanificacion()
+          || isAuditor()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          isAdminPlanificacion()
+          || isAuditor()
+          || (isGerenteArea() && existing().gerenciaId == userProfile().gerenciaId)
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(versionId)
+        && isValidDCHistory(incoming())
+        && incoming().id == versionId
+        && incoming().createdAt == request.time
+        && isAdminPlanificacion()
+        && exists(/databases/$(database)/documents/gerencias/$(incoming().gerenciaId))
+        && exists(/databases/$(database)/documents/jobDescriptions/$(incoming().dcId));
+
       allow update, delete: if false;
     }
 
-    // Registro de Auditoría (append-only, inmutable)
+    // Registro de Auditoría SGC/SGI (inmutable append-only)
     match /auditLogs/{logId} {
-      allow read: if isAdminPlanificacion() || isAuditor();
-      allow create: if isSignedIn();
+      allow get: if isVerifiedUser() && isValidId(logId) && (isAdminPlanificacion() || isAuditor());
+      allow list: if isVerifiedUser() && (isAdminPlanificacion() || isAuditor());
+
+      allow create: if isVerifiedUser()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().createdAt == request.time;
+
       allow update, delete: if false;
     }
   }
