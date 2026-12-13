@@ -86,6 +86,10 @@ export interface UserProfile {
   sede?: string;
   ci?: string;
   emailVerified: boolean;
+  active?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  lastLoginAt?: string;
 }
 
 export interface DemoUserCredential extends UserProfile {
@@ -381,7 +385,21 @@ export interface SmartObjective {
   evaluation?: SmartAiEvaluation | null;
 }
 
+export interface NewUserAccountInput {
+  displayName: string;
+  email: string;
+  password: string;
+  role: RoleId;
+  title: string;
+  gerenciaId: string | null;
+  employeeId?: string;
+  positionId?: string;
+  sede?: string;
+  sendResetEmail?: boolean;
+}
+
 export interface AppState {
+  users: UserProfile[];
   gerencias: Gerencia[];
   positions: Position[];
   employees: Employee[];

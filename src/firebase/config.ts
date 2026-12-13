@@ -1,7 +1,6 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getAuth, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
 export interface FirebaseEnvConfig {
   apiKey: string;
@@ -30,13 +29,23 @@ export const isFirebaseConfigured: boolean = Boolean(
 let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let db: Firestore | null = null;
-let storage: FirebaseStorage | null = null;
 
 if (isFirebaseConfigured) {
   app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
   auth = getAuth(app);
   db = getFirestore(app);
-  storage = getStorage(app);
 }
 
-export { app, auth, db, storage };
+/**
+ * Devuelve una instancia secundaria de Firebase Auth para que el Administrador
+ * pueda crear cuentas nuevas (createUserWithEmailAndPassword) sin cerrar su propia sesión.
+ */
+export function getSecondaryAuth(): Auth | null {
+  if (!isFirebaseConfigured) return null;
+  const secondaryName = 'lasante-user-provisioning';
+  const existing = getApps().find((a) => a.name === secondaryName);
+  const secondaryApp = existing ?? initializeApp(firebaseConfig, secondaryName);
+  return getAuth(secondaryApp);
+}
+
+export { app, auth, db };

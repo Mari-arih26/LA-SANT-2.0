@@ -48,7 +48,7 @@ const NAV_CATALOG: NavCatalogItem[] = [
   { id: 'organigrama', label: 'Organigramas', section: 'Estructura', icon: Network },
   { id: 'descripciones', label: 'Descripciones de Cargo', section: 'Estructura', icon: FileText },
   { id: 'sincronizacion-ia', label: 'Actualización BD con IA', section: 'Automatización', icon: Sparkles },
-  { id: 'accesos-temporales', label: 'Accesos Temporales', section: 'Gobierno y Control', icon: KeyRound },
+  { id: 'accesos-temporales', label: 'Usuarios y Accesos', section: 'Gobierno y Control', icon: KeyRound },
   { id: 'repositorios', label: 'Repositorios Históricos', section: 'Gobierno y Control', icon: Archive },
   { id: 'auditoria', label: 'Auditoría SGC / Reportes', section: 'Gobierno y Control', icon: ShieldCheck },
 ];

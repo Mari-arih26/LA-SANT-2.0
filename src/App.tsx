@@ -25,8 +25,14 @@ import {
   restoreSavedSession,
   logoutSession,
   persistDocument,
+  updateFirestoreDoc,
+  deleteFirestoreDoc,
   appendAuditLogToCloud,
   uploadSignatureImage,
+  provisionUserAccount,
+  updateUserAccessProfile,
+  requestPasswordReset,
+  seedInitialDataToFirestore,
 } from './services/dataStore';
 import type {
   AIReconciliationResult,
@@ -37,6 +43,7 @@ import type {
   JobDescription,
   ManagerChangeLog,
   ModuleRoute,
+  NewUserAccountInput,
   OrgChartHistoryItem,
   Position,
   SalaryOffer,
@@ -117,10 +124,12 @@ export default function App() {
       setUser(restoredUser);
       if (restoredUser) {
         setActiveRoute(ROLE_META[restoredUser.role]?.defaultRoute ?? 'dashboard');
+        loadAllCollections().then((data) => setState(data));
+      } else {
+        loadAllCollections().then((data) => setState(data));
       }
       setAuthReady(true);
     });
-    loadAllCollections().then((data) => setState(data));
     return () => unsub();
   }, []);
 
@@ -157,6 +166,7 @@ export default function App() {
   const handleAuthenticated = (loggedUser: UserProfile) => {
     setUser(loggedUser);
     setActiveRoute(ROLE_META[loggedUser.role]?.defaultRoute ?? 'dashboard');
+    loadAllCollections().then((data) => setState(data));
     showToast(`Bienvenido/a, ${loggedUser.displayName}. Sesión verificada.`);
   };
 
@@ -732,6 +742,7 @@ export default function App() {
       g?.accessToken ?? grantId,
       `Revocó anticipadamente el acceso temporal de ${g?.targetName ?? ''}.`
     );
+    void updateFirestoreDoc('temporaryAccess', grantId, { active: false });
     updateState((prev) => ({
       ...prev,
       temporaryAccess: prev.temporaryAccess.map((x) => (x.id === grantId ? { ...x, active: false } : x)),
@@ -751,6 +762,7 @@ export default function App() {
       g.accessToken,
       `Extendió +${extraHours}h el acceso temporal de ${g.targetName}.`
     );
+    void updateFirestoreDoc('temporaryAccess', grantId, { expiresAt: newExp, active: true });
     updateState((prev) => ({
       ...prev,
       temporaryAccess: prev.temporaryAccess.map((x) =>
@@ -759,6 +771,95 @@ export default function App() {
       auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
     }));
     showToast(`Vigencia extendida +${extraHours} horas.`);
+  };
+
+  const handleCreateUser = async (input: NewUserAccountInput) => {
+    const created = await provisionUserAccount(input);
+    const auditEntry = logAudit(
+      'USUARIO_RBAC_CREADO',
+      'Control de Accesos',
+      created.email,
+      `Registró cuenta para ${created.displayName} con rol ${ROLE_META[created.role].shortLabel}.`
+    );
+    updateState((prev) => ({
+      ...prev,
+      users: [created, ...prev.users.filter((u) => u.uid !== created.uid)],
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
+    showToast(
+      input.sendResetEmail
+        ? `Usuario ${created.displayName} creado y correo de contraseña enviado a ${created.email}.`
+        : `Usuario ${created.displayName} creado y habilitado con rol ${ROLE_META[created.role].shortLabel}.`
+    );
+  };
+
+  const handleUpdateUser = async (
+    uid: string,
+    updates: Partial<Pick<UserProfile, 'displayName' | 'title' | 'role' | 'gerenciaId' | 'employeeId' | 'sede' | 'active'>>
+  ) => {
+    if (!state) return;
+    const target = state.users.find((u) => u.uid === uid);
+    await updateUserAccessProfile(uid, updates);
+    const actionLabel =
+      updates.active === false
+        ? 'USUARIO_SUSPENDIDO'
+        : updates.active === true
+          ? 'USUARIO_REACTIVADO'
+          : 'USUARIO_ROL_ACTUALIZADO';
+    const detailText =
+      updates.active === false
+        ? `Suspendió el acceso de ${target?.displayName ?? uid} (${target?.email ?? ''}).`
+        : updates.active === true
+          ? `Reactivó el acceso de ${target?.displayName ?? uid} (${target?.email ?? ''}).`
+          : `Actualizó perfil/rol de ${target?.displayName ?? uid}${updates.role ? ` → ${ROLE_META[updates.role].shortLabel}` : ''}.`;
+    const auditEntry = logAudit(actionLabel, 'Control de Accesos', target?.email ?? uid, detailText);
+    updateState((prev) => ({
+      ...prev,
+      users: prev.users.map((u) =>
+        u.uid === uid ? { ...u, ...updates, updatedAt: new Date().toISOString() } : u
+      ),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
+    showToast(detailText);
+  };
+
+  const handleSendUserResetEmail = async (email: string) => {
+    try {
+      const res = await requestPasswordReset(email);
+      const auditEntry = logAudit(
+        'CORREO_CLAVE_ENVIADO',
+        'Control de Accesos',
+        email,
+        `Envió enlace de restablecimiento de contraseña a ${email}.`
+      );
+      updateState((prev) => ({
+        ...prev,
+        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+      }));
+      showToast(res.message);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'No fue posible enviar el correo de restablecimiento.');
+    }
+  };
+
+  const handleSeedCloudData = async () => {
+    if (!state) return;
+    try {
+      const { totalDocs } = await seedInitialDataToFirestore(state);
+      const auditEntry = logAudit(
+        'CATALOGO_INICIALIZADO_NUBE',
+        'Control de Accesos',
+        `${totalDocs} docs`,
+        `Sincronizó ${totalDocs} documentos base (gerencias, cargos, nómina, DC y objetivos SMART) en la nube.`
+      );
+      updateState((prev) => ({
+        ...prev,
+        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+      }));
+      showToast(`Catálogo inicial sincronizado en la nube (${totalDocs} registros cargados).`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'No fue posible sincronizar el catálogo inicial.');
+    }
   };
 
   const notifications = useMemo<AppNotification[]>(() => {
@@ -851,6 +952,7 @@ export default function App() {
       target?.positionCode ?? objectiveId,
       `Eliminó el objetivo SMART "${target?.title ?? ''}".`
     );
+    void deleteFirestoreDoc('smartObjectives', objectiveId);
     updateState((prev) => ({
       ...prev,
       smartObjectives: prev.smartObjectives.filter((o) => o.id !== objectiveId),
@@ -1178,7 +1280,12 @@ export default function App() {
 
         {activeRoute === 'accesos-temporales' && (
           <TempAccessModule
+            currentUser={user}
             state={state}
+            onCreateUser={handleCreateUser}
+            onUpdateUser={handleUpdateUser}
+            onSendUserResetEmail={handleSendUserResetEmail}
+            onSeedCloudData={handleSeedCloudData}
             onGrantAccess={handleGrantAccess}
             onRevokeAccess={handleRevokeAccess}
             onExtendAccess={handleExtendAccess}

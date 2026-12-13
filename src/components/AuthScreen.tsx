@@ -13,8 +13,8 @@ interface AuthScreenProps {
 
 export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [view, setView] = useState<'login' | 'reset'>('login');
-  const [email, setEmail] = useState('planificacion.gh@lasante.com.ve');
-  const [password, setPassword] = useState('LaSante2026!');
+  const [email, setEmail] = useState(() => (isFirebaseConfigured ? '' : 'planificacion.gh@lasante.com.ve'));
+  const [password, setPassword] = useState(() => (isFirebaseConfigured ? '' : 'LaSante2026!'));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [infoMessage, setInfoMessage] = useState('');
