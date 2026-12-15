@@ -974,3 +974,7 @@ table { border-color: inherit; text-indent: 0; }
 .bg-blue-500\/\[0\.04\] { background-color: rgba(59, 130, 246, 0.04); }
 .max-h-56 { max-height: 14rem; }
 .text-\[10\.5px\] { font-size: 10.5px; }
+
+.h-\[460px\] { height: 460px; }
+.max-w-\[640px\] { max-width: 640px; }
+.max-w-3xl { max-width: 48rem; }

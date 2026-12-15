@@ -27,7 +27,12 @@ import {
   limit,
 } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured, getSecondaryAuth } from '../firebase/config';
-import { isUserAccessExpired } from '../utils/rbac';
+import { isUserAccessExpired, ROLE_META } from '../utils/rbac';
+import {
+  buildCorporateEmailTemplate,
+  getPublicAppUrl,
+  sendBrandedEmailIfConfigured,
+} from './emailTemplateService';
 import type {
   ActiveAuditSession,
   AppState,
@@ -304,18 +309,33 @@ export async function logoutSession(): Promise<void> {
 }
 
 export async function requestPasswordReset(
-  email: string
-): Promise<{ mode: 'firebase' | 'demo'; message: string }> {
+  email: string,
+  recipientName?: string
+): Promise<{ mode: 'firebase' | 'demo'; message: string; brandedEmailSent?: boolean }> {
   const cleanEmail = email.trim().toLowerCase();
   if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
     throw new Error('Ingrese un correo electrónico válido (ej. usuario@lasante.com.ve).');
   }
+  const appUrl = getPublicAppUrl();
+  const actionCodeSettings = {
+    url: appUrl,
+    handleCodeInApp: false,
+  };
+  const brandedTemplate = buildCorporateEmailTemplate({
+    kind: 'password_reset',
+    recipientName: recipientName || cleanEmail.split('@')[0],
+    recipientEmail: cleanEmail,
+    appUrl,
+  });
+
   if (isFirebaseConfigured && auth) {
     try {
-      await sendPasswordResetEmail(auth, cleanEmail);
+      await sendPasswordResetEmail(auth, cleanEmail, actionCodeSettings);
+      const brandedRes = await sendBrandedEmailIfConfigured(brandedTemplate);
       return {
         mode: 'firebase',
-        message: `Se envió un correo de recuperación a ${cleanEmail}. Revise su bandeja de entrada y la carpeta de correo no deseado para restablecer su contraseña.`,
+        brandedEmailSent: brandedRes.sent,
+        message: `Se envió un correo de verificación y restablecimiento de contraseña a ${cleanEmail} con enlace directo de retorno a ${appUrl}. Revise su bandeja de entrada y spam.`,
       };
     } catch (err) {
       throw new Error(mapFirebaseAuthError(err));
@@ -328,14 +348,18 @@ export async function requestPasswordReset(
   }
   return {
     mode: 'demo',
-    message: `Se envió un correo de recuperación a ${cleanEmail}. Revise su bandeja para restablecer su contraseña.`,
+    brandedEmailSent: false,
+    message: `Se envió un correo de recuperación a ${cleanEmail} con acceso directo a ${appUrl}.`,
   };
 }
 
 export async function sendVerificationLink(): Promise<string> {
   if (isFirebaseConfigured && auth?.currentUser) {
     try {
-      await sendEmailVerification(auth.currentUser);
+      await sendEmailVerification(auth.currentUser, {
+        url: getPublicAppUrl(),
+        handleCodeInApp: false,
+      });
       return 'Enlace de verificación enviado a tu correo corporativo.';
     } catch (err) {
       throw new Error(mapFirebaseAuthError(err));
@@ -441,9 +465,24 @@ export async function provisionUserAccount(input: NewUserAccountInput): Promise<
         updatedAt: now,
       });
       await setDoc(doc(db, 'users', uid), profile);
+      const appUrl = getPublicAppUrl();
       if (input.sendResetEmail && auth) {
-        await sendPasswordResetEmail(auth, cleanEmail).catch(() => {});
+        await sendPasswordResetEmail(auth, cleanEmail, {
+          url: appUrl,
+          handleCodeInApp: false,
+        }).catch(() => {});
       }
+      const welcomeEmail = buildCorporateEmailTemplate({
+        kind: 'new_user',
+        recipientName: profile.displayName,
+        recipientEmail: cleanEmail,
+        roleLabel: ROLE_META[profile.role]?.shortLabel ?? profile.role,
+        title: profile.title,
+        temporaryPassword: input.password,
+        accessExpiresAt: profile.accessExpiresAt,
+        appUrl,
+      });
+      await sendBrandedEmailIfConfigured(welcomeEmail).catch(() => {});
       await signOut(secondaryAuth);
       return profile;
     } catch (err) {
