@@ -20,6 +20,9 @@ import {
   Building2,
   Calendar,
   RotateCcw,
+  Download,
+  ExternalLink,
+  Send,
 } from 'lucide-react';
 import StatusBadge from './StatusBadge';
 import {
@@ -29,6 +32,14 @@ import {
   isUserAccessExpired,
   formatRemainingTime,
 } from '../utils/rbac';
+import {
+  buildCorporateEmailTemplate,
+  copyRichEmailToClipboard,
+  downloadCorporateEmailHtml,
+  isBrandedAutoEmailConfigured,
+  type CorporateEmailInput,
+  type CorporateEmailKind,
+} from '../services/emailTemplateService';
 import type {
   AppState,
   Employee,
@@ -158,6 +169,10 @@ export default function TempAccessModule({
   const [editExpiryDate, setEditExpiryDate] = useState<string>('');
   const [savingEdit, setSavingEdit] = useState(false);
   const [resettingDb, setResettingDb] = useState(false);
+
+  // --- Vista previa y envío de correo corporativo estructurado (La Santé · Serif) ---
+  const [emailPreviewInput, setEmailPreviewInput] = useState<CorporateEmailInput | null>(null);
+  const [emailCopied, setEmailCopied] = useState(false);
 
   // --- Tab 2: Ventanas de Acceso Temporal ---
   const [grantType, setGrantType] = useState<TempAccessType>('gerente_dc_edit');
@@ -403,29 +418,62 @@ export default function TempAccessModule({
       return;
     }
     const needsGerencia = newRole === ROLES.GERENTE_AREA || newRole === ROLES.COLABORADOR;
+    const assignedGerencia = needsGerencia
+      ? state.gerencias.find((g) => g.id === newGerenciaId)?.name
+      : undefined;
+    const resolvedTitle =
+      newTitle.trim() || (userType === 'externo' ? 'Auditor Externo SGC' : ROLE_META[newRole].shortLabel);
+    const resolvedExpiry = requiresExpiry && accessExpiryDate ? endOfDayIso(accessExpiryDate) : null;
+    const cleanEmail = newEmail.trim().toLowerCase();
+
     setCreatingUser(true);
     try {
       await onCreateUser({
         displayName: newName.trim(),
-        email: newEmail.trim().toLowerCase(),
+        email: cleanEmail,
         password: newPassword,
         role: newRole,
-        title: newTitle.trim() || (userType === 'externo' ? 'Auditor Externo SGC' : ROLE_META[newRole].shortLabel),
+        title: resolvedTitle,
         gerenciaId: needsGerencia ? (newGerenciaId || null) : null,
         employeeId: userType === 'interno' ? (newEmployeeId || undefined) : undefined,
         positionId: userType === 'interno' ? (newPositionId || undefined) : undefined,
         sede: newSede.trim() || 'PLANTA BOLEITA · Caracas',
         userType,
         externalOrganization: userType === 'externo' ? externalOrg.trim() : undefined,
-        accessExpiresAt: requiresExpiry && accessExpiryDate ? endOfDayIso(accessExpiryDate) : null,
+        accessExpiresAt: resolvedExpiry,
         sendResetEmail: sendResetOnCreate,
       });
       setCreateModalOpen(false);
+      setEmailCopied(false);
+      setEmailPreviewInput({
+        kind: 'new_user',
+        recipientName: newName.trim(),
+        recipientEmail: cleanEmail,
+        roleLabel: ROLE_META[newRole].shortLabel,
+        title: resolvedTitle,
+        gerenciaName: assignedGerencia,
+        temporaryPassword: newPassword,
+        accessExpiresAt: resolvedExpiry,
+      });
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'No fue posible registrar el usuario.');
     } finally {
       setCreatingUser(false);
     }
+  };
+
+  const openCorporateEmailForUser = (u: UserProfile, kind: CorporateEmailKind) => {
+    const ger = state.gerencias.find((g) => g.id === u.gerenciaId);
+    setEmailCopied(false);
+    setEmailPreviewInput({
+      kind,
+      recipientName: u.displayName,
+      recipientEmail: u.email,
+      roleLabel: ROLE_META[u.role]?.shortLabel ?? u.role,
+      title: u.title,
+      gerenciaName: ger?.name,
+      accessExpiresAt: u.accessExpiresAt,
+    });
   };
 
   const startEditingUser = (u: UserProfile) => {
@@ -834,10 +882,22 @@ export default function TempAccessModule({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => void onSendUserResetEmail(u.email)}
+                                onClick={() => {
+                                  void onSendUserResetEmail(u.email);
+                                  openCorporateEmailForUser(u, 'password_reset');
+                                }}
                                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                title="Enviar correo de verificación de contraseña y ver plantilla La Santé"
                               >
                                 <Mail size={12} /> Clave
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openCorporateEmailForUser(u, 'new_user')}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-blue-200 bg-blue-500/8 px-2.5 text-xs font-medium text-[#1E3A8A] hover:bg-blue-500/15"
+                                title="Ver o copiar correo corporativo de bienvenida con logo La Santé"
+                              >
+                                <Send size={12} /> Correo
                               </button>
                               {!isSelf && (
                                 <button
@@ -1552,6 +1612,152 @@ export default function TempAccessModule({
           </div>
         </div>
       )}
+
+      {/* MODAL: Correo Corporativo Estructurado (Logo La Santé · Tipografía Serif · Enlace directo) */}
+      {emailPreviewInput &&
+        (() => {
+          const built = buildCorporateEmailTemplate(emailPreviewInput);
+          const previewHtml = buildCorporateEmailTemplate({
+            ...emailPreviewInput,
+            previewLogoUrl: `${window.location.origin}/logo-la-sante.png`,
+          }).html;
+          const handleCopyRich = async () => {
+            const mode = await copyRichEmailToClipboard(built);
+            setEmailCopied(true);
+            onToast?.(
+              mode === 'rich'
+                ? 'Correo corporativo copiado con diseño (logo y letra serif). Péguelo directamente en Gmail u Outlook.'
+                : 'Texto del correo copiado al portapapeles.'
+            );
+            setTimeout(() => setEmailCopied(false), 3000);
+          };
+
+          return (
+            <div
+              className="ls-modal-backdrop fixed inset-0 z-70 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="corporate-email-modal-title"
+              onClick={() => setEmailPreviewInput(null)}
+            >
+              <div
+                className="ls-modal ls-modal-panel flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 bg-[#F8FAFD] px-6 py-4">
+                  <div>
+                    <h2 id="corporate-email-modal-title" className="text-[17px] font-bold text-slate-900">
+                      Correo Corporativo · Laboratorios La Santé
+                    </h2>
+                    <p className="mt-0.5 text-[12.5px] text-slate-600">
+                      Para: <strong>{built.recipientEmail}</strong> · Logo oficial, tipografía serif mediana y enlace de acceso{' '}
+                      <span className="font-medium text-[#1E3A8A]">{built.appUrl}</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEmailPreviewInput(null)}
+                    className="ls-btn rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+                    aria-label="Cerrar vista previa de correo"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                {/* Selector de plantilla: Bienvenida vs Verificación de contraseña */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-white px-6 py-3">
+                  <div className="inline-flex rounded-xl bg-slate-100 p-1" role="tablist">
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={emailPreviewInput.kind === 'new_user'}
+                      onClick={() =>
+                        setEmailPreviewInput((prev) => (prev ? { ...prev, kind: 'new_user' } : prev))
+                      }
+                      className={`h-8 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                        emailPreviewInput.kind === 'new_user'
+                          ? 'bg-white text-[#1E3A8A] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Notificación nuevo usuario
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={emailPreviewInput.kind === 'password_reset'}
+                      onClick={() =>
+                        setEmailPreviewInput((prev) =>
+                          prev ? { ...prev, kind: 'password_reset' } : prev
+                        )
+                      }
+                      className={`h-8 rounded-lg px-3 text-xs font-semibold transition-colors ${
+                        emailPreviewInput.kind === 'password_reset'
+                          ? 'bg-white text-[#6D28D9] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Verificación de contraseña
+                    </button>
+                  </div>
+
+                  <span className="text-xs text-slate-500">
+                    {isBrandedAutoEmailConfigured
+                      ? 'Envío automático HTML activo (EmailJS)'
+                      : 'Enlace Firebase enviado · Copie y pegue este correo con diseño en Gmail/Outlook'}
+                  </span>
+                </div>
+
+                {/* Vista previa real aislada del correo HTML (Logo + Serif) */}
+                <div className="ls-light-scroll flex-1 overflow-y-auto bg-[#F6F8FC] p-4">
+                  <div className="mx-auto max-w-[640px] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+                    <div className="border-b border-slate-100 bg-[#F8FAFD] px-4 py-2.5 text-xs text-slate-600">
+                      <strong>Asunto:</strong> {built.subject}
+                    </div>
+                    <iframe
+                      title="Vista previa del correo corporativo Laboratorios La Santé"
+                      srcDoc={previewHtml}
+                      className="h-[460px] w-full border-0 bg-[#F6F8FC]"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-[#F8FAFD] px-6 py-3.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyRich()}
+                      className="ls-btn inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-[13px] font-semibold text-white shadow-xs hover:bg-[#172554]"
+                    >
+                      {emailCopied ? <Check size={14} /> : <Copy size={14} />}
+                      {emailCopied ? 'Copiado con formato' : 'Copiar correo con diseño'}
+                    </button>
+                    <a
+                      href={built.mailtoUrl}
+                      className="no-underline ls-btn inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <ExternalLink size={14} /> Abrir en correo
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => downloadCorporateEmailHtml(built)}
+                      className="ls-btn inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Download size={14} /> Descargar HTML
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEmailPreviewInput(null)}
+                    className="ls-btn inline-flex h-9 items-center rounded-xl border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    Cerrar
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 }
