@@ -273,12 +273,18 @@ export default function RepositoriesModule({
       </div>
 
       {previewItem && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/45 p-5" onClick={() => setPreviewItem(null)}>
-          <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-6 py-4">
+        <div
+          className="ls-modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-slate-950/45 p-5 backdrop-blur-[2px]"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div
+            className="ls-modal ls-modal-panel flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 bg-[#F8FAFD] px-6 py-4">
               <div>
                 <h3 className="text-base font-bold text-[#1E3A8A]">
-                  Vista Previa [SELLO OBSOLETO] —{' '}
+                  Vista Previa [SELLO OBSOLETO] ·{' '}
                   {previewItem.kind === 'org'
                     ? `${previewItem.data.gerenciaCode}-${previewItem.data.version}`
                     : `${previewItem.data.sgiCode} (${previewItem.data.version})`}
@@ -287,7 +293,11 @@ export default function RepositoriesModule({
                   Archivado el {previewItem.data.archivedAt} · Validado por {previewItem.data.validatedBy}
                 </p>
               </div>
-              <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-100" onClick={() => setPreviewItem(null)}>
+              <button
+                type="button"
+                className="ls-btn inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-100"
+                onClick={() => setPreviewItem(null)}
+              >
                 <X size={16} />
               </button>
             </div>

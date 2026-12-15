@@ -37,6 +37,8 @@ GoogleService-Info.plist
 *.xlsx
 *.xls
 *.csv
+!demo-data/*.xlsx
+!public/demo-data/*.xlsx
 *.db
 *.sqlite
 *.sqlite3

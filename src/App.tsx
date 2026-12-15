@@ -2,12 +2,14 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { CheckCircle2, Search, X } from 'lucide-react';
 import AuthScreen from './components/AuthScreen';
 import AppShell from './components/AppShell';
+import LaSanteLogo from './components/LaSanteLogo';
 import DashboardModule, { computeKpis } from './components/DashboardModule';
 import CaptacionPortal from './components/CaptacionPortal';
 import OrgChartModule from './components/OrgChartModule';
 import JobDescriptionsModule from './components/JobDescriptionsModule';
 import SmartObjectivesModule from './components/SmartObjectivesModule';
 import CollaboratorPortal from './components/CollaboratorPortal';
+import MessagingModule, { buildThreadId } from './components/MessagingModule';
 import AiDatabaseSyncModule from './components/AiDatabaseSyncModule';
 import TempAccessModule, { type NewTempAccessInput } from './components/TempAccessModule';
 import RepositoriesModule from './components/RepositoriesModule';
@@ -18,10 +20,12 @@ import {
   DC_STATUSES,
   getPermissions,
   isGrantActive,
+  isUserAccessExpired,
 } from './utils/rbac';
 import {
   loadAllCollections,
   saveLocalState,
+  resetLocalDemoState,
   restoreSavedSession,
   logoutSession,
   persistDocument,
@@ -32,20 +36,28 @@ import {
   provisionUserAccount,
   updateUserAccessProfile,
   requestPasswordReset,
-  seedInitialDataToFirestore,
+  saveActiveAuditSession,
+  clearOrganizationalDataInFirestore,
 } from './services/dataStore';
 import type {
   AIReconciliationResult,
+  ActiveAuditSession,
   AppNotification,
   AppState,
   AuditLogEntry,
+  AuditReport,
   DCHistoryItem,
+  Employee,
+  InternalMessage,
+  InternalNotification,
   JobDescription,
   ManagerChangeLog,
   ModuleRoute,
   NewUserAccountInput,
+  NotificationCategory,
   OrgChartHistoryItem,
   Position,
+  RoleId,
   SalaryOffer,
   SignaturePayload,
   SmartAiEvaluation,
@@ -101,6 +113,7 @@ function bumpVersion(verStr = 'v.1'): string {
 
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [state, setState] = useState<AppState | null>(null);
   const [activeRoute, setActiveRoute] = useState<ModuleRoute>('dashboard');
@@ -128,8 +141,21 @@ export default function App() {
     const unsub = restoreSavedSession((restoredUser) => {
       resolved = true;
       clearTimeout(safetyTimer);
+      if (restoredUser && isUserAccessExpired(restoredUser.accessExpiresAt)) {
+        void logoutSession();
+        setUser(null);
+        setState(null);
+        setSessionNotice(
+          restoredUser.role === ROLES.AUDITOR_SGC
+            ? 'Período de auditoría finalizado. Tu vigencia de acceso ha expirado.'
+            : 'Tu período de acceso temporal ha finalizado.'
+        );
+        setAuthReady(true);
+        return;
+      }
       setUser(restoredUser);
       if (restoredUser) {
+        setSessionNotice(null);
         setActiveRoute(ROLE_META[restoredUser.role]?.defaultRoute ?? 'dashboard');
         loadAllCollections().then((data) => setState(data));
       } else {
@@ -142,6 +168,20 @@ export default function App() {
       unsub();
     };
   }, []);
+
+  // Verificación periódica de expiración para usuarios con vigencia temporal (ej. Auditores)
+  useEffect(() => {
+    if (!user?.accessExpiresAt) return;
+    const interval = setInterval(() => {
+      if (isUserAccessExpired(user.accessExpiresAt)) {
+        void logoutSession();
+        setUser(null);
+        setState(null);
+        setSessionNotice('Período de auditoría finalizado. Tu vigencia de acceso ha expirado.');
+      }
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, [user]);
 
   const updateState = (updater: AppState | ((prev: AppState) => AppState)) => {
     setState((prev) => {
@@ -173,7 +213,37 @@ export default function App() {
     return entry;
   };
 
+  const createInternalNotification = (payload: {
+    recipientEmail: string;
+    recipientRole?: RoleId;
+    category: NotificationCategory;
+    title: string;
+    body: string;
+    route: ModuleRoute;
+    targetId?: string;
+  }): InternalNotification | null => {
+    if (!user) return null;
+    const notif: InternalNotification = {
+      id: `ntf-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      recipientEmail: payload.recipientEmail.toLowerCase(),
+      recipientRole: payload.recipientRole,
+      senderName: user.displayName,
+      senderEmail: user.email,
+      senderRole: user.role,
+      category: payload.category,
+      title: payload.title,
+      body: payload.body,
+      route: payload.route,
+      targetId: payload.targetId,
+      createdAt: new Date().toISOString(),
+      read: false,
+    };
+    void persistDocument('notifications', notif.id, notif);
+    return notif;
+  };
+
   const handleAuthenticated = (loggedUser: UserProfile) => {
+    setSessionNotice(null);
     setUser(loggedUser);
     setActiveRoute(ROLE_META[loggedUser.role]?.defaultRoute ?? 'dashboard');
     loadAllCollections().then((data) => setState(data));
@@ -652,7 +722,7 @@ export default function App() {
           validatedAt: g.managerValidation.validatedAt ?? new Date().toISOString(),
           totalPositions: gPos.length,
           totalEmployees: gEmp.length,
-          summary: `Respaldo sellado como OBSOLETO previo a sincronización IA ("${sourceLabel}").`,
+          summary: `Respaldo sellado como OBSOLETO previo a carga de nómina ("${sourceLabel}").`,
           nodesSnapshot: gPos.map((p) => ({
             code: p.code,
             title: p.title,
@@ -666,8 +736,10 @@ export default function App() {
       'BD_SINCRONIZADA_IA',
       'Organigrama / Nómina',
       sourceLabel,
-      `Sincronización Libro6 IA: +${reconciliation.newPositionsToCreate.length} cargos nuevos, +${reconciliation.newHires.length} ingresos, ${reconciliation.vacanciesDetected.length} vacantes detectadas.`
+      `Carga de nómina: +${reconciliation.newGerenciasToCreate.length} gerencias, +${reconciliation.newPositionsToCreate.length} cargos, ${reconciliation.filledVacancies.length} vacante(s) cubiertas, ${reconciliation.vacanciesDetected.length} vacante(s) abiertas.`
     );
+
+    const managerNotifications: InternalNotification[] = [];
 
     updateState((prev) => {
       const untouchedEmployees = prev.employees.filter((e) => !touchedSet.has(e.gerenciaId));
@@ -676,31 +748,81 @@ export default function App() {
         ...reconciliation.updatedEmployees,
         ...reconciliation.newHires,
       ];
-      const nextGerencias = prev.gerencias.map((g) => {
+
+      const updatedExistingGerencias = prev.gerencias.map((g) => {
         if (!touchedSet.has(g.id)) return g;
         const nextVer = bumpVersion(g.version);
-        return {
+        const updatedGer: typeof g = {
           ...g,
           version: nextVer,
           fullCode: `${g.code}-${nextVer}`,
           status: 'Pendiente validación gerencial',
           lastUpdated: new Date().toISOString(),
-          managerValidation: { validated: false, validatedBy: null, validatedAt: null, signatureDataUrl: null, verificationHash: null },
+          managerValidation: {
+            validated: false,
+            validatedBy: null,
+            validatedAt: null,
+            signatureDataUrl: null,
+            verificationHash: null,
+          },
           ghApproval: { approved: false, approvedBy: null, approvedAt: null },
         };
+        if (updatedGer.managerEmail) {
+          const n = createInternalNotification({
+            recipientEmail: updatedGer.managerEmail,
+            recipientRole: ROLES.GERENTE_AREA,
+            category: 'validacion_org',
+            title: `Organigrama ${updatedGer.fullCode} listo para validación`,
+            body: `Se actualizó la nómina de ${updatedGer.name}. Revise la estructura y registre su firma de validación.`,
+            route: 'organigrama',
+            targetId: updatedGer.id,
+          });
+          if (n) managerNotifications.push(n);
+        }
+        return updatedGer;
       });
+
+      const allGerencias = [...updatedExistingGerencias, ...reconciliation.newGerenciasToCreate];
+      const filledDcIds = new Set(
+        reconciliation.filledVacancies.map((fv) => fv.dcId).filter(Boolean) as string[]
+      );
+      const updatedExistingDCs = prev.jobDescriptions.map((dc) =>
+        filledDcIds.has(dc.id)
+          ? { ...dc, status: DC_STATUSES.PENDIENTE_FIRMA, updatedAt: new Date().toISOString() }
+          : dc
+      );
+      const allDCs = [...updatedExistingDCs, ...reconciliation.newDCsToCreate];
+
+      // Persistir en Cloud Firestore
+      for (const g of allGerencias) void persistDocument('gerencias', g.id, g);
+      for (const p of reconciliation.newPositionsToCreate) void persistDocument('positions', p.id, p);
+      for (const e of [...reconciliation.updatedEmployees, ...reconciliation.newHires]) {
+        void persistDocument('employees', e.id, e);
+      }
+      for (const d of allDCs) {
+        if (filledDcIds.has(d.id) || reconciliation.newDCsToCreate.some((n) => n.id === d.id)) {
+          void persistDocument('jobDescriptions', d.id, d);
+        }
+      }
+      for (const h of newOrgArchives) void persistDocument('orgChartHistory', h.id, h);
 
       return {
         ...prev,
-        gerencias: nextGerencias,
+        gerencias: allGerencias,
         positions: [...prev.positions, ...reconciliation.newPositionsToCreate],
         employees: mergedEmployees,
+        jobDescriptions: allDCs,
         orgChartHistory: [...newOrgArchives, ...prev.orgChartHistory],
+        notifications: [...managerNotifications, ...prev.notifications],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
 
-    showToast('Organigramas actualizados masivamente con IA e historial anterior preservado como OBSOLETO.');
+    showToast(
+      reconciliation.filledVacancies.length > 0
+        ? `Nómina aplicada: ${reconciliation.filledVacancies.length} vacante(s) cubierta(s) y organigrama actualizado.`
+        : `Nómina aplicada: ${reconciliation.newPositionsToCreate.length} cargos creados en el organigrama.`
+    );
   };
 
   const handleGrantAccess = (input: NewTempAccessInput) => {
@@ -708,7 +830,7 @@ export default function App() {
     const nowMs = Date.now();
     const tokenPrefix = input.type === 'gerente_dc_edit' ? 'LS-GER' : 'LS-SIGN';
     const newGrant: TemporaryAccessGrant = {
-      id: `grant-${nowMs}`,
+      id: `grant-${nowMs}-${Math.floor(Math.random() * 999)}`,
       type: input.type,
       targetEmail: input.targetEmail,
       targetName: input.targetName,
@@ -732,15 +854,55 @@ export default function App() {
       `Habilitó acceso temporal (${input.durationHours}h) a ${input.targetName} sobre "${input.dcTitle}".`
     );
 
+    // Notificación automática por flujo (Módulo #4)
+    const flowNotif = createInternalNotification({
+      recipientEmail: input.targetEmail,
+      recipientRole: input.targetRole,
+      category: input.type === 'gerente_dc_edit' ? 'validacion_dc' : 'firma_dc',
+      title:
+        input.type === 'gerente_dc_edit'
+          ? `Acceso habilitado para validar DC: ${input.dcTitle}`
+          : `Descripción de Cargo lista para firma: ${input.dcTitle}`,
+      body:
+        input.type === 'gerente_dc_edit'
+          ? `${user.displayName} te habilitó acceso temporal (${input.durationHours}h) para revisar y validar "${input.dcTitle}".`
+          : `${user.displayName} habilitó tu acceso (${input.durationHours}h) para leer y firmar digitalmente tu Descripción de Cargo.`,
+      route: input.type === 'gerente_dc_edit' ? 'descripciones' : 'mi-dc',
+      targetId: input.dcId,
+    });
+
     updateState((prev) => {
       void persistDocument('temporaryAccess', newGrant.id, newGrant);
       return {
         ...prev,
         temporaryAccess: [newGrant, ...prev.temporaryAccess],
+        notifications: flowNotif ? [flowNotif, ...prev.notifications] : prev.notifications,
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
-    showToast(`Acceso temporal habilitado para ${input.targetName} (${input.durationHours}h).`);
+    showToast(`Acceso temporal habilitado y notificación enviada a ${input.targetName} (${input.durationHours}h).`);
+  };
+
+  const handleEnableSignatureForEmployee = (
+    emp: Employee,
+    dcId: string | null,
+    posTitle: string,
+    gerName: string
+  ) => {
+    const resolvedDc =
+      state?.jobDescriptions.find((d) => d.id === dcId || d.positionId === emp.positionId) ?? null;
+    handleGrantAccess({
+      type: 'colaborador_dc_sign',
+      targetEmail: emp.email,
+      targetName: emp.fullName,
+      targetRole: ROLES.COLABORADOR,
+      employeeId: emp.id,
+      dcId: resolvedDc?.id ?? dcId ?? `dc-${emp.positionId}`,
+      dcTitle: resolvedDc?.title ?? posTitle,
+      gerenciaName: gerName,
+      durationHours: 72,
+      reason: 'Acceso habilitado tras incorporación en nómina para lectura y firma digital de Descripción de Cargo.',
+    });
   };
 
   const handleRevokeAccess = (grantId: string) => {
@@ -789,7 +951,7 @@ export default function App() {
       'USUARIO_RBAC_CREADO',
       'Control de Accesos',
       created.email,
-      `Registró cuenta para ${created.displayName} con rol ${ROLE_META[created.role].shortLabel}.`
+      `Registró cuenta (${created.userType === 'externo' ? 'Externo' : 'Interno'}) para ${created.displayName} con rol ${ROLE_META[created.role].shortLabel}.`
     );
     updateState((prev) => ({
       ...prev,
@@ -805,7 +967,21 @@ export default function App() {
 
   const handleUpdateUser = async (
     uid: string,
-    updates: Partial<Pick<UserProfile, 'displayName' | 'title' | 'role' | 'gerenciaId' | 'employeeId' | 'sede' | 'active'>>
+    updates: Partial<
+      Pick<
+        UserProfile,
+        | 'displayName'
+        | 'title'
+        | 'role'
+        | 'gerenciaId'
+        | 'employeeId'
+        | 'sede'
+        | 'active'
+        | 'userType'
+        | 'externalOrganization'
+        | 'accessExpiresAt'
+      >
+    >
   ) => {
     if (!state) return;
     const target = state.users.find((u) => u.uid === uid);
@@ -852,81 +1028,289 @@ export default function App() {
     }
   };
 
-  const handleSeedCloudData = async () => {
+  const handleResetBlankDatabase = async () => {
     if (!state) return;
-    try {
-      const { totalDocs } = await seedInitialDataToFirestore(state);
-      const auditEntry = logAudit(
-        'CATALOGO_INICIALIZADO_NUBE',
-        'Control de Accesos',
-        `${totalDocs} docs`,
-        `Sincronizó ${totalDocs} documentos base (gerencias, cargos, nómina, DC y objetivos SMART) en la nube.`
-      );
-      updateState((prev) => ({
-        ...prev,
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      }));
-      showToast(`Catálogo inicial sincronizado en la nube (${totalDocs} registros cargados).`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'No fue posible sincronizar el catálogo inicial.');
-    }
+    await clearOrganizationalDataInFirestore();
+    const blank = resetLocalDemoState(state.users);
+    setState(blank);
+    showToast('Base de datos reiniciada en blanco (se conservó tu cuenta Administradora).');
+  };
+
+  // --- MÓDULO #3: Sesión activa de Auditoría e Informes ---
+  const handleToggleAuditSession = (start: boolean, scopeNote?: string) => {
+    if (!user) return;
+    const now = new Date().toISOString();
+    const nextSession: ActiveAuditSession | null = start
+      ? {
+          id: 'current',
+          active: true,
+          auditorUid: user.uid,
+          auditorName: user.displayName,
+          auditorEmail: user.email,
+          auditorOrg: user.externalOrganization,
+          startedAt: now,
+          endedAt: null,
+          scopeNote: scopeNote || undefined,
+        }
+      : null;
+
+    void saveActiveAuditSession(nextSession);
+    const auditEntry = logAudit(
+      start ? 'AUDITORIA_INICIADA' : 'AUDITORIA_FINALIZADA',
+      'Auditoría SGC',
+      user.email,
+      start
+        ? `${user.displayName} activó sesión de auditoría en curso.${scopeNote ? ` Alcance: ${scopeNote}` : ''}`
+        : `${user.displayName} finalizó la sesión de auditoría activa.`
+    );
+
+    const adminNotif = createInternalNotification({
+      recipientEmail: 'role:admin_planificacion',
+      recipientRole: ROLES.ADMIN_PLANIFICACION,
+      category: 'auditoria',
+      title: start ? `Auditoría iniciada por ${user.displayName}` : `Auditoría finalizada por ${user.displayName}`,
+      body: start
+        ? `La documentación del SGI está siendo auditada actualmente.${scopeNote ? ` Alcance: ${scopeNote}` : ''}`
+        : `${user.displayName} concluyó la sesión de revisión documental.`,
+      route: 'auditoria',
+    });
+
+    updateState((prev) => ({
+      ...prev,
+      activeAudit: nextSession,
+      notifications: adminNotif ? [adminNotif, ...prev.notifications] : prev.notifications,
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
+    showToast(start ? 'Auditoría activada. Administración fue notificada.' : 'Sesión de auditoría finalizada.');
+  };
+
+  const handleSubmitAuditReport = (
+    input: Omit<
+      AuditReport,
+      'id' | 'code' | 'submittedAt' | 'auditorUid' | 'auditorName' | 'auditorEmail' | 'auditorOrg'
+    >
+  ) => {
+    if (!user || !state) return;
+    const seq = String(state.auditReports.length + 1).padStart(3, '0');
+    const year = new Date().getFullYear();
+    const report: AuditReport = {
+      ...input,
+      id: `audrep-${Date.now()}`,
+      code: `INF-AUD-${year}-${seq}`,
+      submittedAt: new Date().toISOString(),
+      auditorUid: user.uid,
+      auditorName: user.displayName,
+      auditorEmail: user.email,
+      auditorOrg: user.externalOrganization,
+    };
+
+    void persistDocument('auditReports', report.id, report);
+    const auditEntry = logAudit(
+      'INFORME_AUDITORIA_ENVIADO',
+      'Informe de Auditoría',
+      report.code,
+      `${user.displayName} emitió "${report.title}" (${report.status}).`
+    );
+
+    const adminNotif = createInternalNotification({
+      recipientEmail: 'role:admin_planificacion',
+      recipientRole: ROLES.ADMIN_PLANIFICACION,
+      category: 'auditoria',
+      title: `Nuevo Informe de Auditoría: ${report.code}`,
+      body: `${user.displayName} envió "${report.title}" · Estatus: ${report.status}.`,
+      route: 'auditoria',
+      targetId: report.id,
+    });
+
+    updateState((prev) => ({
+      ...prev,
+      auditReports: [report, ...prev.auditReports],
+      notifications: adminNotif ? [adminNotif, ...prev.notifications] : prev.notifications,
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
+    showToast(`Informe ${report.code} enviado y registrado en el Historial de Auditoría.`);
+  };
+
+  // --- MÓDULO #4: Mensajería Interna y Notificaciones ---
+  const handleSendMessage = (payload: {
+    recipientEmail: string;
+    recipientName: string;
+    recipientRole?: RoleId;
+    subject?: string;
+    body: string;
+  }) => {
+    if (!user) return;
+    const threadId = buildThreadId(user.email, payload.recipientEmail);
+    const msg: InternalMessage = {
+      id: `msg-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      threadId,
+      senderUid: user.uid,
+      senderName: user.displayName,
+      senderEmail: user.email.toLowerCase(),
+      senderRole: user.role,
+      recipientEmail: payload.recipientEmail.toLowerCase(),
+      recipientName: payload.recipientName,
+      recipientRole: payload.recipientRole,
+      subject: payload.subject,
+      body: payload.body,
+      createdAt: new Date().toISOString(),
+      read: false,
+    };
+    void persistDocument('messages', msg.id, msg);
+
+    const recipientNotif = createInternalNotification({
+      recipientEmail: payload.recipientEmail,
+      recipientRole: payload.recipientRole,
+      category: 'mensaje',
+      title: `Mensaje de ${user.displayName}`,
+      body: payload.subject ? `${payload.subject}: ${payload.body.slice(0, 90)}` : payload.body.slice(0, 110),
+      route: 'mensajeria',
+      targetId: threadId,
+    });
+
+    updateState((prev) => ({
+      ...prev,
+      messages: [...prev.messages, msg],
+      notifications: recipientNotif ? [recipientNotif, ...prev.notifications] : prev.notifications,
+    }));
+    showToast(`Mensaje enviado a ${payload.recipientName}.`);
+  };
+
+  const handleMarkThreadRead = (threadId: string) => {
+    if (!user || !state) return;
+    const myEmail = user.email.toLowerCase();
+    const toUpdate = state.messages.filter(
+      (m) => m.threadId === threadId && m.recipientEmail.toLowerCase() === myEmail && !m.read
+    );
+    if (toUpdate.length === 0) return;
+    for (const m of toUpdate) void updateFirestoreDoc('messages', m.id, { read: true });
+    updateState((prev) => ({
+      ...prev,
+      messages: prev.messages.map((m) =>
+        m.threadId === threadId && m.recipientEmail.toLowerCase() === myEmail
+          ? { ...m, read: true }
+          : m
+      ),
+    }));
+  };
+
+  const handleMarkNotificationRead = (notifId?: string) => {
+    if (!notifId || !state) return;
+    void updateFirestoreDoc('notifications', notifId, { read: true });
+    updateState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => (n.id === notifId ? { ...n, read: true } : n)),
+    }));
+  };
+
+  const handleMarkAllNotificationsRead = () => {
+    if (!user || !state) return;
+    const myEmail = user.email.toLowerCase();
+    const mine = state.notifications.filter(
+      (n) =>
+        !n.read &&
+        (n.recipientEmail.toLowerCase() === myEmail ||
+          n.recipientEmail.toLowerCase() === `role:${user.role}` ||
+          n.recipientRole === user.role)
+    );
+    for (const n of mine) void updateFirestoreDoc('notifications', n.id, { read: true });
+    updateState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        mine.some((m) => m.id === n.id) ? { ...n, read: true } : n
+      ),
+    }));
   };
 
   const notifications = useMemo<AppNotification[]>(() => {
     if (!state || !user) return [];
-    const list: AppNotification[] = [];
+    const myEmail = user.email.toLowerCase();
+    const persistedForMe: AppNotification[] = state.notifications
+      .filter(
+        (n) =>
+          n.recipientEmail.toLowerCase() === myEmail ||
+          n.recipientEmail.toLowerCase() === `role:${user.role}` ||
+          (n.recipientRole === user.role && n.recipientEmail.startsWith('role:'))
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 20)
+      .map((n) => ({
+        id: n.id,
+        persistedId: n.id,
+        title: n.title,
+        description: n.body,
+        route: n.route,
+        dcId: n.category === 'validacion_dc' ? n.targetId : undefined,
+        createdAt: n.createdAt,
+        read: n.read,
+        category: n.category,
+      }));
+
+    const live: AppNotification[] = [];
     if (user.role === ROLES.ADMIN_PLANIFICACION) {
       const kpis = computeKpis(state);
       if (kpis.missingDCs > 0) {
-        list.push({
+        live.push({
           id: 'notif-missing-dc',
           title: `${kpis.missingDCs} cargo(s) sin Descripción de Cargo`,
-          description: 'Use el Asistente IA P-G-GH-015 para montar las DC faltantes.',
+          description: 'Use el módulo de Descripciones para crear las DC faltantes.',
           route: 'descripciones',
+          read: true,
         });
       }
       if (kpis.pendingValidationDCs > 0) {
-        list.push({
+        live.push({
           id: 'notif-pending-val',
           title: `${kpis.pendingValidationDCs} DC pendiente(s) de validación gerencial`,
-          description: 'Verifique ventanas temporales de edición de gerentes.',
+          description: 'Verifique ventanas temporales en Usuarios y Accesos.',
           route: 'accesos-temporales',
+          read: true,
         });
       }
-      state.gerencias
-        .filter((g) => g.status !== 'Vigente')
-        .forEach((g) => {
-          list.push({
-            id: `notif-org-${g.id}`,
-            title: `Organigrama ${g.fullCode} por oficializar`,
-            description: g.status,
-            route: 'organigrama',
-          });
-        });
     } else if (user.role === ROLES.GERENTE_AREA) {
       const myGer = state.gerencias.find((g) => g.id === user.gerenciaId);
       if (myGer && !myGer.managerValidation.validated) {
-        list.push({
+        live.push({
           id: 'notif-my-org',
-          title: `Organigrama ${myGer.fullCode} requiere su firma "Revisado por"`,
-          description: 'Revise la estructura de su área y estampe su firma digital.',
+          title: `Organigrama ${myGer.fullCode} pendiente de firma`,
+          description: 'Revise la estructura de su área y registre su firma.',
           route: 'organigrama',
+          read: false,
         });
       }
       state.temporaryAccess
-        .filter((g) => g.targetEmail.toLowerCase() === user.email.toLowerCase() && isGrantActive(g))
+        .filter((g) => g.targetEmail.toLowerCase() === myEmail && isGrantActive(g))
         .forEach((g) => {
-          list.push({
+          live.push({
             id: `notif-grant-${g.id}`,
             title: `Permiso temporal activo: ${g.dcTitle}`,
-            description: 'Haga clic para revisar/editar la Descripción de Cargo.',
+            description: 'Haga clic para revisar o validar esta Descripción de Cargo.',
             route: 'descripciones',
             dcId: g.dcId,
+            read: false,
+          });
+        });
+    } else if (user.role === ROLES.COLABORADOR) {
+      state.temporaryAccess
+        .filter((g) => g.targetEmail.toLowerCase() === myEmail && isGrantActive(g))
+        .forEach((g) => {
+          live.push({
+            id: `notif-col-grant-${g.id}`,
+            title: `Firma pendiente: ${g.dcTitle}`,
+            description: 'Abra su Descripción de Cargo para registrar su firma digital.',
+            route: 'mi-dc',
+            read: false,
           });
         });
     }
-    return list;
+
+    return [...persistedForMe, ...live];
   }, [state, user]);
+
+  const unreadNotificationCount = useMemo(
+    () => notifications.filter((n) => n.read === false).length,
+    [notifications]
+  );
 
   const handleSaveSmartObjective = (obj: SmartObjective, isNew: boolean) => {
     const auditEntry = logAudit(
@@ -999,7 +1383,12 @@ export default function App() {
     if (!state || !user) return {};
     const kpis = computeKpis(state);
     const pendingSmart = state.smartObjectives.filter((o) => !o.evaluation).length;
+    const myEmail = user.email.toLowerCase();
+    const unreadMsgs = state.messages.filter(
+      (m) => m.recipientEmail.toLowerCase() === myEmail && !m.read
+    ).length;
     return {
+      mensajeria: unreadMsgs,
       descripciones: user.role === ROLES.ADMIN_PLANIFICACION ? kpis.missingDCs + kpis.pendingValidationDCs : 0,
       'accesos-temporales': state.temporaryAccess.filter((g) => isGrantActive(g)).length,
       'objetivos-smart':
@@ -1078,20 +1467,53 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">
-        Verificando sesión institucional — Laboratorios La Santé C.A....
+      <div
+        className="flex min-h-screen flex-col items-center justify-center bg-[#F6F8FC] p-6"
+        aria-busy="true"
+        role="status"
+      >
+        <div className="ls-card ls-enter-up flex w-full max-w-sm flex-col items-center p-8 text-center">
+          <LaSanteLogo height={30} showSubtitle />
+          <div className="mt-6 w-full space-y-2.5">
+            <div className="ls-skeleton-bar mx-auto h-2.5 w-3/4" />
+            <div className="ls-skeleton-bar mx-auto h-2.5 w-1/2" />
+          </div>
+          <p className="mt-4 text-[13px] text-slate-500">
+            Verificando sesión institucional...
+          </p>
+        </div>
       </div>
     );
   }
 
   if (!user || !permissions) {
-    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+    return <AuthScreen onAuthenticated={handleAuthenticated} sessionNotice={sessionNotice} />;
   }
 
   if (!state) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-slate-600">
-        Cargando datos del portal — Laboratorios La Santé C.A....
+      <div
+        className="flex min-h-screen flex-col items-center justify-center bg-[#F6F8FC] p-6"
+        aria-busy="true"
+        role="status"
+      >
+        <div className="ls-card ls-enter-up w-full max-w-2xl p-8">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+            <LaSanteLogo height={26} showSubtitle={false} />
+            <span className="text-xs font-medium text-slate-500">Cargando portal SGI...</span>
+          </div>
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div className="ls-skeleton-bar h-20 w-full" />
+            <div className="ls-skeleton-bar h-20 w-full" />
+            <div className="ls-skeleton-bar h-20 w-full" />
+            <div className="ls-skeleton-bar h-20 w-full" />
+          </div>
+          <div className="mt-5 space-y-2.5">
+            <div className="ls-skeleton-bar h-4 w-2/3" />
+            <div className="ls-skeleton-bar h-4 w-full" />
+            <div className="ls-skeleton-bar h-4 w-5/6" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -1106,38 +1528,42 @@ export default function App() {
         globalSearch={globalSearch}
         onGlobalSearchChange={setGlobalSearch}
         notifications={notifications}
+        unreadNotificationCount={unreadNotificationCount}
         onNotificationClick={(n) => {
+          if (n.persistedId) handleMarkNotificationRead(n.persistedId);
           if (n.dcId) handleOpenDC(n.dcId);
           else handleNavigate(n.route);
         }}
+        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
         badges={navBadges}
+        activeAudit={state.activeAudit}
       >
         {globalSearchMatches && (
-          <div className="rounded-xl border border-[#DDD6FE] bg-[#F5F3FF] p-4 shadow-2xs">
+          <div className="ls-card ls-enter-up p-4">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#6D28D9]">
-                <Search size={14} /> Resultados rápidos para "{globalSearch}" ({globalSearchMatches.total})
+              <div className="flex items-center gap-1.5 text-[13.5px] font-semibold text-slate-900">
+                <Search size={14} className="text-[#2563EB]" /> Resultados para &quot;{globalSearch}&quot; ({globalSearchMatches.total})
               </div>
               <button
                 type="button"
-                className="inline-flex h-7 items-center gap-1 rounded-md border border-[#DDD6FE] bg-white px-2.5 text-xs font-semibold text-slate-600 hover:text-[#6D28D9]"
+                className="ls-btn inline-flex h-7 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
                 onClick={() => setGlobalSearch('')}
               >
                 <X size={13} /> Limpiar
               </button>
             </div>
             {globalSearchMatches.total === 0 ? (
-              <div className="text-xs text-slate-600">Sin coincidencias visibles para su rol actual.</div>
+              <div className="text-xs text-slate-500">Sin coincidencias visibles para su rol actual.</div>
             ) : (
-              <div className="flex flex-col gap-2.5">
+              <div className="flex flex-col gap-2">
                 {globalSearchMatches.dcs.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#1E3A8A]">DC:</span>
+                    <span className="text-xs font-medium text-slate-500">DC:</span>
                     {globalSearchMatches.dcs.map((dc) => (
                       <button
                         key={dc.id}
                         type="button"
-                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-[#EFF6FF]"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100"
                         onClick={() => {
                           setGlobalSearch('');
                           handleOpenDC(dc.id);
@@ -1151,12 +1577,12 @@ export default function App() {
 
                 {globalSearchMatches.gerencias.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#047857]">Gerencias:</span>
+                    <span className="text-xs font-medium text-slate-500">Gerencias:</span>
                     {globalSearchMatches.gerencias.map((g) => (
                       <button
                         key={g.id}
                         type="button"
-                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#D1FAE5] bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-[#ECFDF5]"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100"
                         onClick={() => {
                           setGlobalSearch('');
                           handleNavigate('organigrama');
@@ -1170,19 +1596,19 @@ export default function App() {
 
                 {globalSearchMatches.positions.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8]">Cargos:</span>
+                    <span className="text-xs font-medium text-slate-500">Cargos:</span>
                     {globalSearchMatches.positions.map((pos) => (
                       <button
                         key={pos.id}
                         type="button"
-                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-slate-50"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100"
                         onClick={() => {
                           setGlobalSearch('');
                           if (pos.dcId) handleOpenDC(pos.dcId);
                           else handleNavigate('organigrama');
                         }}
                       >
-                        <strong className="tabular-nums text-[#1D4ED8]">{pos.code}</strong> · {pos.title}
+                        <strong className="tabular-nums text-[#1E3A8A]">{pos.code}</strong> · {pos.title}
                       </button>
                     ))}
                   </div>
@@ -1190,12 +1616,12 @@ export default function App() {
 
                 {globalSearchMatches.employees.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Colaboradores:</span>
+                    <span className="text-xs font-medium text-slate-500">Colaboradores:</span>
                     {globalSearchMatches.employees.map((emp) => (
                       <button
                         key={emp.id}
                         type="button"
-                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-slate-50"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100"
                         onClick={() => {
                           setGlobalSearch('');
                           handleNavigate('organigrama');
@@ -1209,12 +1635,12 @@ export default function App() {
 
                 {globalSearchMatches.smarts.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#6D28D9]">SMART:</span>
+                    <span className="text-xs font-medium text-slate-500">SMART:</span>
                     {globalSearchMatches.smarts.map((sm) => (
                       <button
                         key={sm.id}
                         type="button"
-                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-white px-2.5 text-xs font-medium text-slate-800 transition hover:bg-[#F5F3FF]"
+                        className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100"
                         onClick={() => {
                           setGlobalSearch('');
                           handleNavigate('objetivos-smart');
@@ -1237,6 +1663,15 @@ export default function App() {
             onNavigate={handleNavigate}
             onOpenDC={handleOpenDC}
             onCreateDCForPosition={handleCreateDCForPosition}
+          />
+        )}
+
+        {activeRoute === 'mensajeria' && (
+          <MessagingModule
+            user={user}
+            state={state}
+            onSendMessage={handleSendMessage}
+            onMarkThreadRead={handleMarkThreadRead}
           />
         )}
 
@@ -1293,7 +1728,13 @@ export default function App() {
         )}
 
         {activeRoute === 'sincronizacion-ia' && (
-          <AiDatabaseSyncModule state={state} onCommitDatabaseSync={handleCommitDatabaseSync} onToast={showToast} />
+          <AiDatabaseSyncModule
+            state={state}
+            onCommitDatabaseSync={handleCommitDatabaseSync}
+            onEnableSignatureForEmployee={handleEnableSignatureForEmployee}
+            onNavigate={handleNavigate}
+            onToast={showToast}
+          />
         )}
 
         {activeRoute === 'accesos-temporales' && (
@@ -1303,7 +1744,7 @@ export default function App() {
             onCreateUser={handleCreateUser}
             onUpdateUser={handleUpdateUser}
             onSendUserResetEmail={handleSendUserResetEmail}
-            onSeedCloudData={handleSeedCloudData}
+            onResetBlankDatabase={handleResetBlankDatabase}
             onGrantAccess={handleGrantAccess}
             onRevokeAccess={handleRevokeAccess}
             onExtendAccess={handleExtendAccess}
@@ -1316,17 +1757,27 @@ export default function App() {
         )}
 
         {activeRoute === 'auditoria' && (
-          <AuditReportsModule state={state} permissions={permissions} onOpenDC={handleOpenDC} onToast={showToast} />
+          <AuditReportsModule
+            user={user}
+            state={state}
+            permissions={permissions}
+            onOpenDC={handleOpenDC}
+            onToggleAuditSession={handleToggleAuditSession}
+            onSubmitAuditReport={handleSubmitAuditReport}
+            onToast={showToast}
+          />
         )}
       </AppShell>
 
       {toast && (
         <div
-          className="no-print fixed right-4 bottom-4 z-80 flex max-w-md items-center gap-2.5 rounded-lg border border-[#1D4ED8]/40 bg-[#1E3A8A] px-4 py-3 text-[13.5px] text-white shadow-lg sm:right-6 sm:bottom-6"
+          className="no-print ls-toast-in fixed top-20 right-4 z-80 flex max-w-md items-center gap-2.5 rounded-xl border border-white/12 bg-[#0C1E3E] px-4 py-3 text-[13.5px] text-white shadow-xl sm:right-6"
           role="status"
           aria-live="polite"
         >
-          <CheckCircle2 size={17} className="shrink-0 text-[#10B981]" />
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300">
+            <CheckCircle2 size={14} />
+          </span>
           <span>{toast}</span>
         </div>
       )}

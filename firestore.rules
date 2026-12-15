@@ -43,9 +43,9 @@ service cloud.firestore {
       return hasRole('auditor_sgc');
     }
 
-    // Perfiles de usuario (protege roles, estado activo y datos de acceso)
+    // Perfiles de usuario (protege roles, vigencia temporal y datos de acceso)
     match /users/{uid} {
-      allow read: if isAdminPlanificacion()
+      allow read: if isActiveUser()
         || (isSignedIn() && request.auth.uid == uid)
         || (isSignedIn() && resource.data.email == request.auth.token.email);
       allow create, delete: if isAdminPlanificacion();
@@ -61,14 +61,13 @@ service cloud.firestore {
         || (isGerenteArea() && userProfile().gerenciaId == gerenciaId)
         || (isColaborador() && userProfile().gerenciaId == gerenciaId);
       allow create, delete: if isAdminPlanificacion();
-      // Los gerentes pueden registrar su firma de validación sobre su propia gerencia
       allow update: if isAdminPlanificacion()
         || (isGerenteArea()
             && userProfile().gerenciaId == gerenciaId
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['managerValidation', 'lastUpdated', 'status']));
     }
 
-    // Cargos (incluye estructura y oferta salarial; lectura controlada por rol)
+    // Cargos
     match /positions/{positionId} {
       allow read: if isAdminPlanificacion() || isAdminCaptacion() || isAuditor()
         || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
@@ -76,7 +75,7 @@ service cloud.firestore {
       allow write: if isAdminPlanificacion();
     }
 
-    // Colaboradores (contiene CI y datos sensibles: bloqueado a Captación y colaboradores ajenos)
+    // Colaboradores (protege CI)
     match /employees/{employeeId} {
       allow read: if isAdminPlanificacion()
         || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
@@ -103,7 +102,7 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collaboratorSignatures', 'status', 'updatedAt']));
     }
 
-    // Objetivos SMART (Gerentes formulan para su área; Captación y Planificación evalúan)
+    // Objetivos SMART
     match /smartObjectives/{objId} {
       allow read: if isAdminPlanificacion() || isAdminCaptacion()
         || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
@@ -117,33 +116,73 @@ service cloud.firestore {
         || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
     }
 
-    // Permisos Temporales (otorgados únicamente por Admin Planificación)
+    // Permisos Temporales
     match /temporaryAccess/{grantId} {
       allow read: if isAdminPlanificacion()
         || (isActiveUser() && resource.data.targetEmail == request.auth.token.email);
       allow write: if isAdminPlanificacion();
     }
 
-    // Repositorios Históricos (inmutables tras su creación)
+    // Sesión activa de Auditoría (Auditor inicia/finaliza; Admin monitorea)
+    match /auditSessions/{sessionId} {
+      allow read: if isAdminPlanificacion() || isAuditor();
+      allow write: if isAdminPlanificacion() || isAuditor();
+    }
+
+    // Informes de Resultados de Auditoría (Auditor redacta y envía; Admin consulta y descarga PDF)
+    match /auditReports/{reportId} {
+      allow read: if isAdminPlanificacion() || isAuditor();
+      allow create: if isAuditor() || isAdminPlanificacion();
+      allow update, delete: if isAdminPlanificacion();
+    }
+
+    // Centro de Notificaciones Interno (todos los roles activos)
+    match /notifications/{notifId} {
+      allow read: if isActiveUser()
+        && (isAdminPlanificacion()
+            || resource.data.recipientEmail == request.auth.token.email
+            || resource.data.recipientRole == userProfile().role);
+      allow create: if isActiveUser();
+      allow update: if isActiveUser()
+        && (isAdminPlanificacion()
+            || resource.data.recipientEmail == request.auth.token.email
+            || resource.data.recipientRole == userProfile().role);
+      allow delete: if isAdminPlanificacion();
+    }
+
+    // Mensajería Interna (Admin, Auditores, Gerentes y Colaboradores)
+    match /messages/{msgId} {
+      allow read: if isActiveUser()
+        && (isAdminPlanificacion()
+            || resource.data.senderEmail == request.auth.token.email
+            || resource.data.recipientEmail == request.auth.token.email);
+      allow create: if isActiveUser();
+      allow update: if isActiveUser()
+        && (isAdminPlanificacion() || resource.data.recipientEmail == request.auth.token.email);
+      allow delete: if isAdminPlanificacion();
+    }
+
+    // Repositorios Históricos
     match /orgChartHistory/{versionId} {
       allow read: if isAdminPlanificacion() || isAuditor()
         || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
-      allow create: if isAdminPlanificacion();
-      allow update, delete: if false;
+      allow create, delete: if isAdminPlanificacion();
+      allow update: if false;
     }
 
     match /dcHistory/{versionId} {
       allow read: if isAdminPlanificacion() || isAuditor()
         || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
-      allow create: if isAdminPlanificacion();
-      allow update, delete: if false;
+      allow create, delete: if isAdminPlanificacion();
+      allow update: if false;
     }
 
-    // Registro de Auditoría (append-only, inmutable)
+    // Registro de Auditoría
     match /auditLogs/{logId} {
       allow read: if isAdminPlanificacion() || isAuditor();
       allow create: if isActiveUser();
-      allow update, delete: if false;
+      allow delete: if isAdminPlanificacion();
+      allow update: if false;
     }
   }
 }

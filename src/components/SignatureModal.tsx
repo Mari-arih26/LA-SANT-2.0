@@ -201,22 +201,26 @@ export default function SignatureModal({
 
   return (
     <div
-      className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/50 p-3 sm:p-5"
+      className="ls-modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-[2px] sm:p-5"
       role="dialog"
       aria-modal="true"
       aria-labelledby="sig-modal-title"
+      onClick={onClose}
     >
-      <div className="flex max-h-[94vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-        <div className="flex items-center justify-between gap-3 border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-5 py-4 sm:px-6">
+      <div
+        className="ls-modal ls-modal-panel flex max-h-[94vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-slate-100 bg-[#F8FAFD] px-5 py-4 sm:px-6">
           <div>
             <h3 id="sig-modal-title" className="flex items-center gap-2 text-base font-bold text-[#1E3A8A]">
-              <PenTool size={18} className="text-[#1D4ED8]" /> {title}
+              <PenTool size={18} className="text-[#2563EB]" /> {title}
             </h3>
             {subtitle && <p className="mt-0.5 text-xs text-slate-600">{subtitle}</p>}
           </div>
           <button
             type="button"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+            className="ls-btn inline-flex h-9.5 w-9.5 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900"
             onClick={onClose}
             aria-label="Cerrar modal de firma"
           >

@@ -1,28 +1,45 @@
 import React, { useState } from 'react';
-import { Lock, Mail, ArrowRight, KeyRound, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react';
+import {
+  Lock,
+  Mail,
+  ArrowRight,
+  KeyRound,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  ArrowLeft,
+  Loader2,
+  Network,
+  Sparkles,
+  ShieldCheck,
+} from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import { DEMO_USERS } from '../data/seedData';
-import { ROLE_META } from '../utils/rbac';
 import { isFirebaseConfigured } from '../firebase/config';
 import { loginWithEmail, requestPasswordReset } from '../services/dataStore';
-import type { DemoUserCredential, UserProfile } from '../types/hr';
+import type { UserProfile } from '../types/hr';
 
 interface AuthScreenProps {
   onAuthenticated: (user: UserProfile) => void;
+  sessionNotice?: string | null;
 }
 
-export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
-  const [view, setView] = useState<'login' | 'reset'>('login');
+export default function AuthScreen({ onAuthenticated, sessionNotice }: AuthScreenProps) {
   const [email, setEmail] = useState(() => (isFirebaseConfigured ? '' : 'planificacion.gh@lasante.com.ve'));
   const [password, setPassword] = useState(() => (isFirebaseConfigured ? '' : 'LaSante2026!'));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [infoMessage, setInfoMessage] = useState('');
+
+  // Modal limpio de recuperación de contraseña (Firebase Auth sendPasswordResetEmail)
+  const [resetModalOpen, setResetModalOpen] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetError, setResetError] = useState('');
+  const [resetSuccess, setResetSuccess] = useState('');
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    setInfoMessage('');
     setLoading(true);
     try {
       const user = await loginWithEmail(email, password);
@@ -34,240 +51,334 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
     }
   };
 
-  const handleReset = async (e: React.FormEvent) => {
+  const openResetModal = () => {
+    setResetEmail(email.trim());
+    setResetError('');
+    setResetSuccess('');
+    setResetModalOpen(true);
+  };
+
+  const handlePasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setInfoMessage('');
-    setLoading(true);
+    setResetError('');
+    setResetSuccess('');
+    setResetLoading(true);
     try {
-      const res = await requestPasswordReset(email);
-      setInfoMessage(res.message);
+      const res = await requestPasswordReset(resetEmail);
+      setResetSuccess(res.message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No fue posible procesar la solicitud.');
+      setResetError(err instanceof Error ? err.message : 'No fue posible enviar el correo de recuperación.');
     } finally {
-      setLoading(false);
+      setResetLoading(false);
     }
   };
 
-  const fillDemoUser = (u: DemoUserCredential) => {
-    setEmail(u.email);
-    setPassword(u.password);
-    setView('login');
-    setError('');
-    setInfoMessage(`Credenciales de prueba cargadas para ${ROLE_META[u.role].shortLabel}.`);
-  };
+  const adminDemo = DEMO_USERS.find((u) => u.role === 'admin_planificacion');
 
   return (
-    <div className="grid min-h-screen grid-cols-1 bg-[#F8FAFC] lg:grid-cols-[1.05fr_1fr]">
-      {/* Panel institucional izquierdo */}
-      <section className="hidden flex-col justify-between bg-[#1E3A8A] p-12 text-white lg:flex">
-        <div>
-          <LaSanteLogo inverted />
-          <div className="mt-12 max-w-md">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/12 px-3 py-1 text-xs font-semibold tracking-wide">
-              <ShieldCheck size={14} /> Sistema de Gestión de la Información (SGI)
-            </span>
-            <h1 className="mt-5 text-[32px] font-bold leading-tight tracking-tight">
-              Gobierno digital de Organigramas y Descripciones de Cargo
+    <div className="grid min-h-screen grid-cols-1 bg-[#F6F8FC] lg:grid-cols-[1.08fr_1fr]">
+      {/* Panel institucional arquitectónico con acentos semánticos azul, lila y verde */}
+      <section className="ls-login-canvas relative hidden flex-col justify-between overflow-hidden p-12 text-white lg:flex">
+        <div className="ls-login-grid pointer-events-none absolute inset-0 opacity-70" />
+
+        <div className="relative z-10">
+          <div className="ls-stagger-1">
+            <LaSanteLogo inverted height={32} />
+          </div>
+
+          <div className="ls-stagger-2 mt-14 max-w-lg">
+            <h1 className="text-[34px] font-bold leading-[1.16] tracking-[-0.03em] text-white">
+              Gestión Humana y Control Documental SGI
             </h1>
-            <p className="mt-4 text-[15px] leading-relaxed text-white/85">
-              Plataforma corporativa de Gestión Humana para Laboratorios La Santé C.A. (Caracas, Venezuela y sedes regionales). Centraliza organigramas P-G-GH-013, Descripciones de Cargo E-G-GH-015#1, firmas digitales trazables, asistencia IA y auditoría SGC/BPM.
+            <p className="mt-4 text-[15px] leading-relaxed text-slate-300">
+              Plataforma corporativa de Laboratorios La Santé C.A. para estructurar organigramas, Descripciones de Cargo, Objetivos SMART, firmas digitales y auditorías SGC en un solo entorno trazable.
             </p>
-            <div className="mt-6 flex flex-wrap gap-2">
-              <span className="rounded-full bg-[#7C3AED]/35 px-3 py-1 text-xs font-semibold text-white">Asistencia IA SGI</span>
-              <span className="rounded-full bg-[#059669]/35 px-3 py-1 text-xs font-semibold text-white">Validación y Firmas</span>
-              <span className="rounded-full bg-white/12 px-3 py-1 text-xs font-semibold text-white">Esquemas SVG / PNG / PDF</span>
+          </div>
+
+          {/* Pilares cromáticos discretos: Azul (Estructura), Lila (Inteligencia), Verde (Validación) */}
+          <div className="ls-stagger-3 mt-10 grid max-w-lg grid-cols-1 gap-3">
+            <div className="flex items-start gap-3.5 rounded-xl border border-white/10 bg-white/5 px-4 py-3.5 backdrop-blur-xs">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-500/20 text-blue-200">
+                <Network size={17} />
+              </div>
+              <div>
+                <div className="text-[13.5px] font-semibold text-white">
+                  Estructura organizativa y organigramas
+                </div>
+                <div className="mt-0.5 text-[12.5px] text-slate-300/90">
+                  Control de versiones por gerencia bajo P-G-GH-013 y exportación gráfica horizontal.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3.5 rounded-xl border border-white/10 bg-white/5 px-4 py-3.5 backdrop-blur-xs">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-violet-500/20 text-violet-200">
+                <Sparkles size={17} />
+              </div>
+              <div>
+                <div className="text-[13.5px] font-semibold text-white">
+                  Sincronización de nómina IA y Objetivos SMART
+                </div>
+                <div className="mt-0.5 text-[12.5px] text-slate-300/90">
+                  Cobertura automática de vacantes, redacción asistida de DC y evaluación de desempeño.
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3.5 rounded-xl border border-white/10 bg-white/5 px-4 py-3.5 backdrop-blur-xs">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-200">
+                <ShieldCheck size={17} />
+              </div>
+              <div>
+                <div className="text-[13.5px] font-semibold text-white">
+                  Firmas digitales y trazabilidad de auditoría SGC
+                </div>
+                <div className="mt-0.5 text-[12.5px] text-slate-300/90">
+                  Accesos temporales con vigencia controlada, informes de auditoría y mensajería interna.
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4 border-t border-white/15 pt-6">
+        <div className="ls-stagger-4 relative z-10 grid grid-cols-2 gap-6 border-t border-white/10 pt-6 text-[13px]">
           <div>
-            <div className="text-xs text-white/70">Plataforma Corporativa</div>
-            <div className="mt-1 text-sm font-semibold">LA-SANT-2.0 · Gestión Humana SGI</div>
+            <div className="text-slate-400">Plataforma</div>
+            <div className="mt-1 font-semibold text-white">LA-SANT-2.0 · Caracas, Venezuela</div>
           </div>
           <div>
-            <div className="text-xs text-white/70">Cumplimiento Farmacéutico</div>
-            <div className="mt-1 text-sm font-semibold">P-G-GH-013 · P-G-GH-015 · ISO 9001</div>
+            <div className="text-slate-400">Normativa vigente</div>
+            <div className="mt-1 font-semibold text-white">P-G-GH-013 · P-G-GH-015 · ISO 9001</div>
           </div>
         </div>
       </section>
 
-      {/* Formulario de acceso */}
-      <section className="flex items-center justify-center p-5 sm:p-7">
-        <div className="w-full max-w-[470px] rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <LaSanteLogo />
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 py-0.5 text-[11.5px] font-bold tracking-wide text-[#6D28D9]">
-              <ShieldCheck size={12} /> LA-SANT-2.0
+      {/* Panel de acceso limpio con entrada animada */}
+      <section className="flex items-center justify-center p-5 sm:p-8">
+        <div className="ls-card ls-enter-gentle w-full max-w-[448px] p-7 sm:p-9">
+          <div className="ls-stagger-1 mb-7 flex items-center justify-between gap-3 border-b border-slate-100 pb-5">
+            <LaSanteLogo height={30} showSubtitle />
+            <span className="tabular-nums rounded-full border border-blue-200/80 bg-blue-500/10 px-2.5 py-1 text-[11.5px] font-semibold text-[#1E3A8A]">
+              LA-SANT-2.0
             </span>
           </div>
 
-          {view === 'login' ? (
-            <>
-              <h2 className="text-lg font-bold text-[#1E3A8A]">Inicio de sesión corporativo</h2>
-              <p className="mt-1 mb-4 text-[13px] text-slate-600">
-                Ingrese con su correo electrónico institucional para acceder a su portal asignado por rol.
-              </p>
+          <div className="ls-stagger-2">
+            <h2 className="text-[21px] font-bold tracking-[-0.02em] text-slate-900">
+              Inicio de sesión
+            </h2>
+            <p className="mt-1 mb-6 text-[13.5px] text-slate-600">
+              Ingrese con su correo electrónico corporativo y contraseña para acceder a su portal.
+            </p>
+          </div>
 
-              {error && (
-                <div className="mb-3 flex items-start gap-2 rounded-lg border border-red-200 bg-[#FEE2E2] px-3.5 py-2.5 text-[13px] text-[#B91C1C]">
-                  <AlertCircle size={16} className="mt-0.5 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-              {infoMessage && (
-                <div className="mb-3 flex items-start gap-2 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3.5 py-2.5 text-[13px] text-[#047857]">
-                  <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
-                  <span>{infoMessage}</span>
-                </div>
-              )}
+          {sessionNotice && (
+            <div className="ls-enter-up mb-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-500/10 px-3.5 py-3 text-[13px] text-[#B45309]">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" />
+              <span>{sessionNotice}</span>
+            </div>
+          )}
 
-              <form onSubmit={handleLogin} className="flex flex-col gap-3">
-                <div className="flex flex-col gap-1">
-                  <label className="text-xs font-semibold text-slate-800" htmlFor="login-email">
-                    Correo electrónico corporativo
-                  </label>
-                  <div className="relative">
-                    <Mail size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="login-email"
-                      type="email"
-                      required
-                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="usuario@lasante.com.ve"
-                    />
-                  </div>
-                </div>
+          {error && (
+            <div className="ls-enter-up mb-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-500/10 px-3.5 py-3 text-[13px] text-[#B91C1C]">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
 
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-semibold text-slate-800" htmlFor="login-password">
-                      Contraseña
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setView('reset');
-                        setError('');
-                        setInfoMessage('');
-                      }}
-                      className="text-xs font-semibold text-[#6D28D9] hover:underline"
-                    >
-                      ¿Olvidó su contraseña?
-                    </button>
-                  </div>
-                  <div className="relative">
-                    <Lock size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-                    <input
-                      id="login-password"
-                      type="password"
-                      required
-                      className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-3 pl-9 text-sm text-slate-900 focus:border-[#1D4ED8] focus:outline-none"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••••••"
-                    />
-                  </div>
-                </div>
+          <form onSubmit={handleLogin} className="ls-stagger-3 flex flex-col gap-4">
+            <div className="flex flex-col gap-1.5">
+              <label className="text-[13px] font-medium text-slate-800" htmlFor="login-email">
+                Correo electrónico
+              </label>
+              <div className="relative">
+                <Mail size={15} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  id="login-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  className="h-10.5 w-full rounded-xl border border-slate-300/90 bg-[#F8FAFD] pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#2563EB] focus:bg-white focus:ring-3 focus:ring-blue-500/15 focus:outline-none"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="usuario@lasante.com.ve"
+                />
+              </div>
+            </div>
 
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="mt-1 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 text-sm font-semibold text-white transition hover:bg-[#1E3A8A] disabled:opacity-50"
-                >
-                  {loading ? 'Validando sesión y permisos...' : 'Ingresar al Portal'}
-                  <ArrowRight size={16} />
-                </button>
-              </form>
-            </>
-          ) : (
-            <>
-              <h2 className="text-lg font-bold text-[#1E3A8A]">Recuperación y verificación de acceso</h2>
-              <p className="mt-1 mb-5 text-[13px] text-slate-600">
-                Enviaremos un enlace seguro de restablecimiento a su correo corporativo registrado.
-              </p>
-              {error && (
-                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-red-200 bg-[#FEE2E2] px-3.5 py-2.5 text-[13px] text-[#B91C1C]">
-                  <AlertCircle size={16} className="mt-0.5 shrink-0" /> <span>{error}</span>
-                </div>
-              )}
-              {infoMessage && (
-                <div className="mb-3.5 flex items-start gap-2 rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-3.5 py-2.5 text-[13px] text-[#047857]">
-                  <CheckCircle2 size={16} className="mt-0.5 shrink-0" /> <span>{infoMessage}</span>
-                </div>
-              )}
-              <form onSubmit={handleReset} className="flex flex-col gap-3.5">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-slate-800" htmlFor="reset-email">
-                    Correo electrónico institucional
-                  </label>
-                  <input
-                    id="reset-email"
-                    type="email"
-                    required
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] px-4 text-sm font-semibold text-white transition hover:bg-[#1E3A8A] disabled:opacity-50"
-                >
-                  <KeyRound size={15} /> {loading ? 'Enviando enlace...' : 'Enviar correo de recuperación'}
-                </button>
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[13px] font-medium text-slate-800" htmlFor="login-password">
+                  Contraseña
+                </label>
                 <button
                   type="button"
-                  className="inline-flex h-9 w-full items-center justify-center rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-100"
-                  onClick={() => {
-                    setView('login');
-                    setError('');
-                    setInfoMessage('');
-                  }}
+                  onClick={openResetModal}
+                  className="text-[13px] font-medium text-[#2563EB] transition-colors hover:text-[#1E3A8A] hover:underline"
                 >
-                  Volver al inicio de sesión
+                  ¿Olvidaste tu contraseña?
                 </button>
-              </form>
-            </>
-          )}
+              </div>
+              <div className="relative">
+                <Lock size={15} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  id="login-password"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  className="h-10.5 w-full rounded-xl border border-slate-300/90 bg-[#F8FAFD] pr-3.5 pl-10 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-[#2563EB] focus:bg-white focus:ring-3 focus:ring-blue-500/15 focus:outline-none"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Ingrese su contraseña"
+                />
+              </div>
+            </div>
 
-          {!isFirebaseConfigured && (
-            <div className="mt-4 border-t border-slate-200 pt-3.5">
-              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                Perfiles de acceso rápido (5 Portales RBAC)
-              </div>
-              <div className="flex flex-col gap-1.5">
-                {DEMO_USERS.map((u) => (
-                  <button
-                    key={u.uid}
-                    type="button"
-                    onClick={() => fillDemoUser(u)}
-                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left transition ${
-                      email === u.email
-                        ? 'border-[#DDD6FE] bg-[#F5F3FF]'
-                        : 'border-slate-200 bg-slate-50 hover:border-[#DBEAFE] hover:bg-[#EFF6FF]/60'
-                    }`}
-                  >
-                    <div>
-                      <div className="text-xs font-semibold text-slate-900">
-                        {ROLE_META[u.role].shortLabel}
-                      </div>
-                      <div className="text-[11px] text-slate-500">{u.email}</div>
-                    </div>
-                    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${ROLE_META[u.role].badgeClass}`}>
-                      Seleccionar
-                    </span>
-                  </button>
-                ))}
-              </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="ls-btn mt-1 inline-flex h-10.5 w-full items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#172554] hover:shadow disabled:opacity-60"
+            >
+              {loading ? (
+                <>
+                  <Loader2 size={16} className="ls-spin" />
+                  <span>Verificando acceso...</span>
+                </>
+              ) : (
+                <>
+                  <span>Ingresar al portal</span>
+                  <ArrowRight size={15} />
+                </>
+              )}
+            </button>
+          </form>
+
+          {!isFirebaseConfigured && adminDemo && (
+            <div className="ls-stagger-4 mt-6 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setEmail(adminDemo.email);
+                  setPassword(adminDemo.password);
+                  setError('');
+                }}
+                className="ls-btn flex w-full items-center justify-between rounded-xl border border-slate-200 bg-[#F8FAFD] px-3.5 py-2.5 text-left hover:border-blue-200 hover:bg-blue-500/5"
+              >
+                <div>
+                  <div className="text-[13px] font-semibold text-slate-800">
+                    Acceso Administrador local
+                  </div>
+                  <div className="text-xs text-slate-500">{adminDemo.email}</div>
+                </div>
+                <span className="rounded-lg bg-blue-500/10 px-2.5 py-1 text-xs font-semibold text-[#1E3A8A]">
+                  Cargar
+                </span>
+              </button>
             </div>
           )}
         </div>
       </section>
+
+      {/* Modal de Recuperación de Contraseña (Firebase Auth) */}
+      {resetModalOpen && (
+        <div
+          className="ls-modal-backdrop fixed inset-0 z-70 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="reset-modal-title"
+          onClick={() => setResetModalOpen(false)}
+        >
+          <div
+            className="ls-modal ls-modal-panel w-full max-w-[440px] rounded-2xl border border-slate-200/90 bg-white p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-[#1E3A8A]">
+                  <KeyRound size={18} />
+                </div>
+                <div>
+                  <h3 id="reset-modal-title" className="text-[17px] font-bold text-slate-900">
+                    Recuperar contraseña
+                  </h3>
+                  <p className="mt-1 text-[13px] text-slate-600">
+                    Ingrese su correo electrónico registrado y le enviaremos un enlace seguro para crear una nueva contraseña.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetModalOpen(false)}
+                className="ls-btn rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Cerrar ventana"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {resetError && (
+              <div className="ls-enter-up mt-4 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-500/10 px-3.5 py-2.5 text-[13px] text-[#B91C1C]">
+                <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                <span>{resetError}</span>
+              </div>
+            )}
+
+            {resetSuccess && (
+              <div className="ls-enter-up mt-4 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-500/10 px-3.5 py-3 text-[13px] text-[#047857]">
+                <CheckCircle2 size={16} className="mt-0.5 shrink-0" />
+                <span>{resetSuccess}</span>
+              </div>
+            )}
+
+            <form onSubmit={handlePasswordReset} className="mt-5 flex flex-col gap-4">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[13px] font-medium text-slate-800" htmlFor="reset-email-input">
+                  Correo electrónico
+                </label>
+                <div className="relative">
+                  <Mail size={15} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="reset-email-input"
+                    type="email"
+                    required
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                    placeholder="usuario@lasante.com.ve"
+                    className="h-10.5 w-full rounded-xl border border-slate-300/90 bg-[#F8FAFD] pr-3.5 pl-10 text-sm text-slate-900 transition-colors focus:border-[#2563EB] focus:bg-white focus:ring-3 focus:ring-blue-500/15 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setResetModalOpen(false)}
+                  className="ls-btn inline-flex h-9.5 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <ArrowLeft size={14} /> Volver
+                </button>
+                <button
+                  type="submit"
+                  disabled={resetLoading}
+                  className="ls-btn inline-flex h-9.5 items-center gap-1.5 rounded-xl bg-[#1E3A8A] px-4 text-[13px] font-semibold text-white hover:bg-[#172554] disabled:opacity-60"
+                >
+                  {resetLoading ? (
+                    <>
+                      <Loader2 size={14} className="ls-spin" />
+                      <span>Enviando...</span>
+                    </>
+                  ) : (
+                    <>
+                      <KeyRound size={14} />
+                      <span>Enviar correo de recuperación</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

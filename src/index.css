@@ -3,37 +3,67 @@
 @theme {
   --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --color-brand-navy: #1E3A8A;
-  --color-brand-blue: #1D4ED8;
+  --color-brand-navy-dark: #0C1E3E;
+  --color-brand-blue: #2563EB;
   --color-brand-blue-soft: #EFF6FF;
-  --color-brand-blue-border: #DBEAFE;
-  --color-accent-violet: #6D28D9;
-  --color-accent-violet-bright: #7C3AED;
-  --color-accent-lilac: #F5F3FF;
-  --color-accent-lilac-border: #DDD6FE;
-  --color-clinical-emerald: #047857;
-  --color-clinical-emerald-bright: #059669;
-  --color-clinical-mint: #ECFDF5;
-  --color-clinical-mint-border: #D1FAE5;
+  --color-brand-blue-border: #BFDBFE;
+  --color-ai-violet: #6D28D9;
+  --color-ai-lilac: #7C3AED;
+  --color-ai-violet-soft: #F5F3FF;
+  --color-ai-violet-border: #DDD6FE;
+  --color-clinical-green: #047857;
+  --color-clinical-emerald: #059669;
+  --color-clinical-green-soft: #ECFDF5;
+  --color-clinical-green-border: #A7F3D0;
+  --color-brand-leaf: #76B82A;
 }
 
 :root {
   --font-sans: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --bg-canvas: #F6F8FC;
+  --bg-surface: #FFFFFF;
+  --bg-surface-subtle: #F8FAFD;
+  --border-subtle: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+
+  /* Paleta semántica: Azules clínicos, Lilas suaves y Verdes esmeralda */
+  --accent-primary: #1E3A8A;
+  --accent-interactive: #2563EB;
+  --accent-blue-tint: rgba(37, 99, 235, 0.08);
+  --accent-lilac: #6D28D9;
+  --accent-lilac-tint: rgba(124, 58, 237, 0.08);
+  --accent-clinical: #047857;
+  --accent-emerald-tint: rgba(5, 150, 105, 0.08);
+
+  /* Elevaciones suaves con profundidad real */
+  --shadow-card: 0 1px 2px rgba(15, 35, 71, 0.04), 0 6px 18px -12px rgba(15, 35, 71, 0.10);
+  --shadow-card-hover: 0 2px 6px rgba(15, 35, 71, 0.05), 0 14px 28px -14px rgba(15, 35, 71, 0.16);
+  --shadow-popover: 0 4px 12px rgba(15, 35, 71, 0.08), 0 18px 38px -14px rgba(15, 35, 71, 0.18);
+  --shadow-modal: 0 12px 32px rgba(15, 35, 71, 0.14), 0 28px 64px -20px rgba(15, 35, 71, 0.24);
+
+  --radius-control: 9px;
+  --radius-card: 14px;
+  --ease-clinical: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #F8FAFC;
-    color: #0F172A;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
   }
   body {
     font-family: var(--font-sans);
     font-size: 14px;
     line-height: 1.5;
-    background-color: #F8FAFC;
-    color: #0F172A;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
     overflow-x: hidden;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
@@ -43,14 +73,271 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Micro-interacción suave de tarjetas interactivas (SKILL.md §1 y §4) */
-.interactive-card {
-  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+/* ==========================================================================
+   SUPERFICIES EJECUTIVAS Y MICRO-INTERACCIONES
+   ========================================================================== */
+
+.clinical-card,
+.ls-card {
+  background-color: var(--bg-surface);
+  border: 1px solid rgba(203, 213, 225, 0.72);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
 }
 
-.interactive-card:hover {
-  border-color: #DDD6FE;
-  box-shadow: 0 4px 14px -4px rgba(109, 40, 217, 0.12);
+.interactive-card,
+.ls-card-hover {
+  transition:
+    border-color 180ms var(--ease-clinical),
+    box-shadow 200ms var(--ease-clinical),
+    transform 180ms var(--ease-clinical);
+}
+
+.interactive-card:hover,
+.ls-card-hover:hover {
+  border-color: rgba(148, 163, 184, 0.72);
+  box-shadow: var(--shadow-card-hover);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ls-card-hover:hover {
+    transform: translateY(-2px);
+  }
+}
+
+.ls-popover {
+  box-shadow: var(--shadow-popover);
+}
+
+.ls-modal {
+  box-shadow: var(--shadow-modal);
+}
+
+.ls-btn {
+  transition:
+    background-color 160ms var(--ease-clinical),
+    border-color 160ms var(--ease-clinical),
+    color 160ms var(--ease-clinical),
+    box-shadow 160ms var(--ease-clinical),
+    transform 140ms var(--ease-clinical);
+}
+
+.ls-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.ls-row-hover {
+  transition: background-color 150ms var(--ease-clinical);
+}
+
+.ls-row-hover:hover {
+  background-color: rgba(239, 246, 255, 0.55);
+}
+
+/* ==========================================================================
+   ANIMACIONES COMPOSITOR-ONLY (Opt-in con prefers-reduced-motion: no-preference)
+   ========================================================================== */
+
+@keyframes lsFadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lsFadeSlideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lsModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lsBackdropIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes lsDrawerLeft {
+  from {
+    opacity: 0.4;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes lsToastSlide {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lsShimmerSweep {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes lsSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ls-enter-up {
+    animation: lsFadeSlideUp 240ms var(--ease-clinical) both;
+  }
+  .ls-enter-gentle {
+    animation: lsFadeSlideUp 300ms var(--ease-clinical) both;
+  }
+  .ls-stagger-1 {
+    animation: lsFadeSlideUp 250ms var(--ease-clinical) 0ms both;
+  }
+  .ls-stagger-2 {
+    animation: lsFadeSlideUp 250ms var(--ease-clinical) 50ms both;
+  }
+  .ls-stagger-3 {
+    animation: lsFadeSlideUp 250ms var(--ease-clinical) 100ms both;
+  }
+  .ls-stagger-4 {
+    animation: lsFadeSlideUp 250ms var(--ease-clinical) 150ms both;
+  }
+  .ls-popover-in {
+    animation: lsFadeSlideDown 170ms var(--ease-clinical) both;
+    transform-origin: top right;
+  }
+  .ls-modal-backdrop {
+    animation: lsBackdropIn 180ms ease-out both;
+  }
+  .ls-modal-panel {
+    animation: lsModalIn 220ms var(--ease-clinical) both;
+  }
+  .ls-drawer-in {
+    animation: lsDrawerLeft 220ms var(--ease-clinical) both;
+  }
+  .ls-toast-in {
+    animation: lsToastSlide 220ms var(--ease-clinical) both;
+  }
+  .ls-spin {
+    animation: lsSpin 0.85s linear infinite;
+  }
+}
+
+/* Estados de carga Skeleton (surface-matched, accesible) */
+.ls-skeleton-bar {
+  background-color: #E8EEF7;
+  border-radius: 6px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ls-skeleton-bar {
+    background-image: linear-gradient(
+      110deg,
+      #E8EEF7 8%,
+      #F5F8FD 18%,
+      #E8EEF7 33%
+    );
+    background-size: 200% 100%;
+    animation: lsShimmerSweep 1.6s linear infinite;
+  }
+}
+
+@media (forced-colors: active) {
+  .ls-skeleton-bar {
+    forced-color-adjust: none;
+    background-color: GrayText;
+    background-image: none;
+  }
+}
+
+/* ==========================================================================
+   BARRAS DE DESPLAZAMIENTO FINAS Y MODERNAS (modern-web-guidance)
+   ========================================================================== */
+
+.ls-sidebar-scroll {
+  --scrollbar-thumb: rgba(148, 163, 184, 0.34);
+  --scrollbar-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.ls-light-scroll {
+  --scrollbar-thumb: rgba(148, 163, 184, 0.45);
+  --scrollbar-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .ls-sidebar-scroll,
+  .ls-light-scroll {
+    scrollbar-width: auto;
+  }
+  .ls-sidebar-scroll::-webkit-scrollbar,
+  .ls-light-scroll::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .ls-sidebar-scroll::-webkit-scrollbar-thumb,
+  .ls-light-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  .ls-sidebar-scroll::-webkit-scrollbar-track,
+  .ls-light-scroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* Fondo arquitectónico sutil para el panel izquierdo del Login */
+.ls-login-canvas {
+  background-color: #0B1C3D;
+  background-image:
+    radial-gradient(circle at 14% 18%, rgba(37, 99, 235, 0.28) 0%, transparent 46%),
+    radial-gradient(circle at 86% 24%, rgba(124, 58, 237, 0.22) 0%, transparent 44%),
+    radial-gradient(circle at 72% 86%, rgba(5, 150, 105, 0.20) 0%, transparent 48%),
+    linear-gradient(165deg, #0D224A 0%, #091834 100%);
+}
+
+.ls-login-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 36px 36px;
 }
 
 /* Fondo ajedrezado sutil para previsualizar transparencia de firmas PNG importadas */
@@ -152,13 +439,13 @@
 .org-tree li.advisory-branch::after {
   border-top-style: dashed;
   border-left-style: dashed;
-  border-color: #7C3AED;
+  border-color: #64748B;
 }
 
 .signature-canvas {
   width: 100%;
   height: 170px;
-  border: 1.5px dashed #DDD6FE;
+  border: 1.5px dashed #CBD5E1;
   border-radius: 8px;
   background: #FFFFFF;
   cursor: crosshair;

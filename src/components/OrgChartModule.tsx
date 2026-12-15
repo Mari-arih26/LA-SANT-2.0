@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef } from 'react';
 import {
+  Building2,
   Network,
   Users,
   Eye,
@@ -151,14 +152,21 @@ export default function OrgChartModule({
     salaryMax: 1650,
   });
 
-  const currentGerencia = state.gerencias.find((g) => g.id === selectedGerenciaId) ?? null;
+  const effectiveGerenciaId =
+    selectedGerenciaId === 'all' && !isManager
+      ? 'all'
+      : availableGerencias.some((g) => g.id === selectedGerenciaId)
+        ? selectedGerenciaId
+        : (availableGerencias[0]?.id ?? '');
+
+  const currentGerencia = state.gerencias.find((g) => g.id === effectiveGerenciaId) ?? null;
   const activePalette = PALETTES.find((p) => p.id === palette) ?? PALETTES[0];
   const activeCardStyle = CARD_STYLES.find((c) => c.id === cardStyle) ?? CARD_STYLES[0];
 
   const gerenciaPositions = useMemo(() => {
-    if (selectedGerenciaId === 'all' && !isManager) return state.positions;
-    return state.positions.filter((p) => p.gerenciaId === selectedGerenciaId);
-  }, [state.positions, selectedGerenciaId, isManager]);
+    if (effectiveGerenciaId === 'all' && !isManager) return state.positions;
+    return state.positions.filter((p) => p.gerenciaId === effectiveGerenciaId);
+  }, [state.positions, effectiveGerenciaId, isManager]);
 
   const visiblePositions = useMemo(
     () => filterPositionsForVacancyMode(gerenciaPositions, state.employees, hideVacancies),
@@ -488,6 +496,30 @@ export default function OrgChartModule({
       currentGerencia.status !== 'Vigente'
   );
 
+  if (availableGerencias.length === 0) {
+    return (
+      <div className="flex flex-col gap-6">
+        <div>
+          <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
+            Organigramas Oficiales por Gerencia
+          </h1>
+          <p className="mt-0.5 text-[13.5px] text-slate-600">
+            Estructura jerárquica desplegable de Laboratorios La Santé C.A. (P-G-GH-013 v.3).
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white p-10 text-center">
+          <Building2 size={28} className="mx-auto text-slate-300" />
+          <h2 className="mt-3 text-[15px] font-semibold text-slate-900">
+            Aún no hay organigramas generados
+          </h2>
+          <p className="mx-auto mt-1 max-w-md text-[13.5px] text-slate-500">
+            Suba un archivo de nómina en Excel o CSV desde el módulo <strong>Carga de Nómina (IA)</strong> para construir automáticamente el mapa jerárquico por gerencias.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`flex flex-col gap-6 ${
@@ -496,7 +528,7 @@ export default function OrgChartModule({
     >
       <div className="no-print flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-[#1E3A8A]">
+          <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
             Organigramas Oficiales por Gerencia (P-G-GH-013 v.3)
           </h1>
           <p className="mt-1 text-[13.5px] text-slate-600">
@@ -507,7 +539,7 @@ export default function OrgChartModule({
           {fullscreenMode && (
             <button
               type="button"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 text-[13px] font-semibold text-white hover:bg-[#172554]"
               onClick={() => setFullscreenMode(false)}
             >
               <X size={15} /> Salir de pantalla completa
@@ -1066,7 +1098,7 @@ export default function OrgChartModule({
                     </button>
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-red-200 bg-[#FEE2E2]/55 p-7 text-center">
+                  <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-7 text-center">
                     <FileText size={30} className="text-[#B91C1C]" />
                     <div className="font-bold text-[#B91C1C]">Cargo pendiente por montar Descripción de Cargo</div>
                     {permissions.canCreateEditDC && (
@@ -1244,23 +1276,31 @@ export default function OrgChartModule({
       />
 
       {showNewPosModal && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-slate-900/45 p-5" role="dialog" aria-modal="true">
-          <div className="flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-            <div className="flex items-center justify-between border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-6 py-4">
+        <div
+          className="ls-modal-backdrop fixed inset-0 z-60 flex items-center justify-center bg-slate-950/45 p-5 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowNewPosModal(false)}
+        >
+          <div
+            className="ls-modal ls-modal-panel flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 bg-[#F8FAFD] px-6 py-4">
               <div>
                 <h3 className="text-base font-bold text-[#1E3A8A]">Registrar Nuevo Cargo en Organigrama</h3>
                 <p className="text-xs text-slate-600">Codificación oficial P-G-GH-015 (DC-UNIDAD-AREA-CARGO).</p>
               </div>
               <button
                 type="button"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-100"
+                className="ls-btn inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-100"
                 onClick={() => setShowNewPosModal(false)}
               >
                 <X size={16} />
               </button>
             </div>
             <form onSubmit={handleCreatePositionSubmit}>
-              <div className="flex flex-col gap-3.5 overflow-y-auto px-6 py-5">
+              <div className="ls-light-scroll flex flex-col gap-3.5 overflow-y-auto px-6 py-5">
                 <div className="grid grid-cols-[1fr_1.6fr] gap-3">
                   <div>
                     <label className="text-xs font-semibold text-slate-800">Código Oficial DC</label>

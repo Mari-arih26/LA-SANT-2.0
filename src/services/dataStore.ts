@@ -1,6 +1,6 @@
 /**
- * Capa de servicios Firebase (Authentication, Cloud Firestore, Firebase Storage)
- * con respaldo automático local persistente cuando las variables VITE_FIREBASE_* no están definidas.
+ * Capa de servicios Firebase (Authentication + Cloud Firestore — Plan Spark sin Storage)
+ * con respaldo local limpio para demostración desde cero.
  */
 
 import {
@@ -27,34 +27,48 @@ import {
   limit,
 } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured, getSecondaryAuth } from '../firebase/config';
+import { isUserAccessExpired } from '../utils/rbac';
 import type {
+  ActiveAuditSession,
   AppState,
   AuditLogEntry,
   NewUserAccountInput,
   UserProfile,
 } from '../types/hr';
-import {
-  DEMO_USERS,
-  INITIAL_GERENCIAS,
-  INITIAL_POSITIONS,
-  INITIAL_EMPLOYEES,
-  INITIAL_JOB_DESCRIPTIONS,
-  INITIAL_SMART_OBJECTIVES,
-  INITIAL_TEMP_ACCESS,
-  INITIAL_ORG_HISTORY,
-  INITIAL_DC_HISTORY,
-  INITIAL_AUDIT_LOGS,
-} from '../data/seedData';
+import { DEMO_USERS } from '../data/seedData';
 
-const STORAGE_KEY = 'lasante_gh_state_v2';
-const SESSION_KEY = 'lasante_gh_session_v2';
-const LOCAL_PASSWORDS_KEY = 'lasante_gh_local_pwds_v1';
+const STORAGE_KEY = 'lasante_gh_state_v3_clean';
+const SESSION_KEY = 'lasante_gh_session_v3';
+const LOCAL_PASSWORDS_KEY = 'lasante_gh_local_pwds_v3';
 
-const INITIAL_USERS: UserProfile[] = DEMO_USERS.map(({ password: _pwd, ...rest }) => ({
+// Estado inicial en blanco para demostración desde cero: conserva únicamente la cuenta Administradora
+const ADMIN_ONLY_LOCAL_USERS: UserProfile[] = DEMO_USERS.filter(
+  (u) => u.role === 'admin_planificacion'
+).map(({ password: _pwd, ...rest }) => ({
   ...rest,
   active: true,
+  userType: 'interno',
   createdAt: '2026-01-15T09:00:00.000Z',
 }));
+
+export function createBlankAppState(users: UserProfile[] = ADMIN_ONLY_LOCAL_USERS): AppState {
+  return {
+    users,
+    gerencias: [],
+    positions: [],
+    employees: [],
+    jobDescriptions: [],
+    smartObjectives: [],
+    temporaryAccess: [],
+    orgChartHistory: [],
+    dcHistory: [],
+    auditLogs: [],
+    activeAudit: null,
+    auditReports: [],
+    notifications: [],
+    messages: [],
+  };
+}
 
 export function mapFirebaseAuthError(err: unknown): string {
   const code =
@@ -64,8 +78,9 @@ export function mapFirebaseAuthError(err: unknown): string {
   switch (code) {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
-    case 'auth/user-not-found':
       return 'Credenciales inválidas. Verifique su correo corporativo y contraseña.';
+    case 'auth/user-not-found':
+      return 'No existe una cuenta registrada con ese correo electrónico.';
     case 'auth/invalid-email':
       return 'El formato del correo electrónico no es válido.';
     case 'auth/user-disabled':
@@ -75,13 +90,13 @@ export function mapFirebaseAuthError(err: unknown): string {
     case 'auth/weak-password':
       return 'La contraseña es demasiado débil. Use al menos 8 caracteres combinando letras y números.';
     case 'auth/too-many-requests':
-      return 'Demasiados intentos fallidos. Espere unos minutos o solicite restablecer su contraseña.';
+      return 'Demasiados intentos fallidos. Espere unos minutos antes de volver a intentar.';
     case 'auth/network-request-failed':
       return 'No se pudo conectar con el servidor de autenticación. Verifique su conexión a internet.';
     case 'permission-denied':
       return 'Permisos insuficientes en Cloud Firestore. Verifique las reglas de seguridad RBAC.';
     default:
-      return err instanceof Error ? err.message : 'Ocurrió un error al autenticar la solicitud.';
+      return err instanceof Error ? err.message : 'Ocurrió un error al procesar la solicitud.';
   }
 }
 
@@ -113,38 +128,28 @@ export function getInitialLocalState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as AppState;
+      const parsed = JSON.parse(raw) as Partial<AppState>;
       if (parsed && Array.isArray(parsed.gerencias) && Array.isArray(parsed.positions)) {
         return {
+          ...createBlankAppState(),
           ...parsed,
           users:
             Array.isArray(parsed.users) && parsed.users.length > 0
               ? parsed.users
-              : INITIAL_USERS,
-          smartObjectives:
-            Array.isArray(parsed.smartObjectives) && parsed.smartObjectives.length > 0
-              ? parsed.smartObjectives
-              : INITIAL_SMART_OBJECTIVES,
+              : ADMIN_ONLY_LOCAL_USERS,
+          activeAudit: parsed.activeAudit ?? null,
+          auditReports: Array.isArray(parsed.auditReports) ? parsed.auditReports : [],
+          notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          messages: Array.isArray(parsed.messages) ? parsed.messages : [],
         };
       }
     }
   } catch {
-    // fallback to seed
+    // fallback to clean state
   }
-  const initial: AppState = {
-    users: INITIAL_USERS,
-    gerencias: INITIAL_GERENCIAS,
-    positions: INITIAL_POSITIONS,
-    employees: INITIAL_EMPLOYEES,
-    jobDescriptions: INITIAL_JOB_DESCRIPTIONS,
-    smartObjectives: INITIAL_SMART_OBJECTIVES,
-    temporaryAccess: INITIAL_TEMP_ACCESS,
-    orgChartHistory: INITIAL_ORG_HISTORY,
-    dcHistory: INITIAL_DC_HISTORY,
-    auditLogs: INITIAL_AUDIT_LOGS,
-  };
-  saveLocalState(initial);
-  return initial;
+  const blank = createBlankAppState(ADMIN_ONLY_LOCAL_USERS);
+  saveLocalState(blank);
+  return blank;
 }
 
 export function saveLocalState(state: AppState): void {
@@ -155,10 +160,24 @@ export function saveLocalState(state: AppState): void {
   }
 }
 
-export function resetLocalDemoState(): AppState {
+export function resetLocalDemoState(preserveUsers?: UserProfile[]): AppState {
   localStorage.removeItem(STORAGE_KEY);
-  localStorage.removeItem(LOCAL_PASSWORDS_KEY);
-  return getInitialLocalState();
+  const blank = createBlankAppState(preserveUsers && preserveUsers.length > 0 ? preserveUsers : ADMIN_ONLY_LOCAL_USERS);
+  saveLocalState(blank);
+  return blank;
+}
+
+function assertUserAccessAllowed(profile: UserProfile): void {
+  if (profile.active === false) {
+    throw new Error('Su acceso se encuentra suspendido por Planificación y Gestión Humana.');
+  }
+  if (isUserAccessExpired(profile.accessExpiresAt)) {
+    throw new Error(
+      profile.role === 'auditor_sgc'
+        ? 'Período de auditoría finalizado. Tu acceso temporal expiró; solicita una renovación a Planificación y Gestión Humana.'
+        : 'Tu vigencia de acceso temporal ha finalizado. Contacta a Planificación y Gestión Humana.'
+    );
+  }
 }
 
 async function resolveOrBootstrapFirebaseProfile(
@@ -174,10 +193,6 @@ async function resolveOrBootstrapFirebaseProfile(
 
   if (profileSnap.exists()) {
     const profile = profileSnap.data() as Omit<UserProfile, 'uid' | 'email' | 'emailVerified'>;
-    if (profile.active === false) {
-      if (auth) await signOut(auth);
-      throw new Error('Su acceso se encuentra suspendido por Planificación y Gestión Humana.');
-    }
     const resolved: UserProfile = {
       uid,
       email,
@@ -185,45 +200,51 @@ async function resolveOrBootstrapFirebaseProfile(
       active: true,
       ...profile,
     };
-    // Actualizar última fecha de acceso de forma silenciosa
+    try {
+      assertUserAccessAllowed(resolved);
+    } catch (err) {
+      if (auth) await signOut(auth);
+      throw err;
+    }
     void updateDoc(userRef, { lastLoginAt: new Date().toISOString() }).catch(() => {});
     return resolved;
   }
 
-  // Buscar si el administrador pre-registró el perfil por correo antes del primer login
   try {
     const byEmailQ = query(collection(db, 'users'), where('email', '==', email), limit(1));
     const byEmailSnap = await getDocs(byEmailQ);
     if (!byEmailSnap.empty) {
       const preDoc = byEmailSnap.docs[0];
       const data = preDoc.data() as Omit<UserProfile, 'uid' | 'email' | 'emailVerified'>;
-      if (data.active === false) {
-        if (auth) await signOut(auth);
-        throw new Error('Su acceso se encuentra suspendido por Planificación y Gestión Humana.');
-      }
       const migrated: UserProfile = {
         ...data,
         uid,
         email,
         emailVerified,
-        active: true,
+        active: data.active ?? true,
         lastLoginAt: new Date().toISOString(),
       };
+      try {
+        assertUserAccessAllowed(migrated);
+      } catch (err) {
+        if (auth) await signOut(auth);
+        throw err;
+      }
       await setDoc(userRef, migrated, { merge: true });
       return migrated;
     }
 
-    // Bootstrap automático únicamente si la colección users está completamente vacía
     const anyUsers = await getDocs(query(collection(db, 'users'), limit(1)));
     if (anyUsers.empty) {
       const bootstrapAdmin: UserProfile = {
         uid,
         email,
         displayName: email.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
-        title: 'Administrador Inicial — Planificación, Compensación y Nómina',
+        title: 'Administrador · Planificación, Compensación y Nómina',
         role: 'admin_planificacion',
         gerenciaId: null,
-        sede: 'PLANTA BOLEITA — Caracas',
+        sede: 'PLANTA BOLEITA · Caracas',
+        userType: 'interno',
         emailVerified,
         active: true,
         createdAt: new Date().toISOString(),
@@ -233,10 +254,12 @@ async function resolveOrBootstrapFirebaseProfile(
       return bootstrapAdmin;
     }
   } catch (innerErr) {
-    if (innerErr instanceof Error && innerErr.message.includes('suspendido')) {
+    if (
+      innerErr instanceof Error &&
+      (innerErr.message.includes('suspendido') || innerErr.message.includes('finalizado'))
+    ) {
       throw innerErr;
     }
-    // Si las reglas Firestore bloquean listado para usuarios sin perfil, continuar al mensaje claro
   }
 
   if (auth) await signOut(auth);
@@ -267,9 +290,7 @@ export async function loginWithEmail(email: string, password: string): Promise<U
   if (!foundUser || !expectedPwd || expectedPwd !== password) {
     throw new Error('Credenciales inválidas. Verifique su correo corporativo y contraseña.');
   }
-  if (foundUser.active === false) {
-    throw new Error('Su acceso se encuentra suspendido por Planificación y Gestión Humana.');
-  }
+  assertUserAccessAllowed(foundUser);
   const sessionUser: UserProfile = { ...foundUser, lastLoginAt: new Date().toISOString() };
   localStorage.setItem(SESSION_KEY, JSON.stringify(sessionUser));
   return sessionUser;
@@ -286,15 +307,15 @@ export async function requestPasswordReset(
   email: string
 ): Promise<{ mode: 'firebase' | 'demo'; message: string }> {
   const cleanEmail = email.trim().toLowerCase();
-  if (!cleanEmail || !cleanEmail.includes('@')) {
-    throw new Error('Ingrese un correo electrónico corporativo válido.');
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    throw new Error('Ingrese un correo electrónico válido (ej. usuario@lasante.com.ve).');
   }
   if (isFirebaseConfigured && auth) {
     try {
       await sendPasswordResetEmail(auth, cleanEmail);
       return {
         mode: 'firebase',
-        message: `Se envió el enlace oficial de restablecimiento a ${cleanEmail}. Revise su bandeja corporativa.`,
+        message: `Se envió un correo de recuperación a ${cleanEmail}. Revise su bandeja de entrada y la carpeta de correo no deseado para restablecer su contraseña.`,
       };
     } catch (err) {
       throw new Error(mapFirebaseAuthError(err));
@@ -303,11 +324,11 @@ export async function requestPasswordReset(
   const state = getInitialLocalState();
   const exists = state.users.some((u) => u.email.toLowerCase() === cleanEmail);
   if (!exists) {
-    throw new Error('No se encontró una cuenta corporativa registrada con ese correo electrónico.');
+    throw new Error('No se encontró una cuenta registrada con ese correo electrónico.');
   }
   return {
     mode: 'demo',
-    message: `Correo de recuperación y verificación despachado a ${cleanEmail}. (Clave por defecto: LaSante2026!).`,
+    message: `Se envió un correo de recuperación a ${cleanEmail}. Revise su bandeja para restablecer su contraseña.`,
   };
 }
 
@@ -320,7 +341,7 @@ export async function sendVerificationLink(): Promise<string> {
       throw new Error(mapFirebaseAuthError(err));
     }
   }
-  return 'Cuenta verificada institucionalmente en el directorio de Laboratorios La Santé.';
+  return 'Cuenta verificada en el directorio de Laboratorios La Santé.';
 }
 
 export function restoreSavedSession(callback: (user: UserProfile | null) => void): Unsubscribe {
@@ -351,12 +372,13 @@ export function restoreSavedSession(callback: (user: UserProfile | null) => void
     }
     const parsed = JSON.parse(raw) as UserProfile;
     const state = getInitialLocalState();
-    const fresh = state.users.find((u) => u.uid === parsed.uid);
-    if (fresh && fresh.active === false) {
+    const fresh = state.users.find((u) => u.uid === parsed.uid) ?? parsed;
+    try {
+      assertUserAccessAllowed(fresh);
+      callback(fresh);
+    } catch {
       localStorage.removeItem(SESSION_KEY);
       callback(null);
-    } else {
-      callback(fresh ?? parsed);
     }
   } catch {
     callback(null);
@@ -389,15 +411,16 @@ export async function provisionUserAccount(input: NewUserAccountInput): Promise<
         gerenciaId: input.gerenciaId || null,
         employeeId: input.employeeId,
         positionId: input.positionId,
-        sede: input.sede?.trim() || 'PLANTA BOLEITA — Caracas',
+        sede: input.sede?.trim() || 'PLANTA BOLEITA · Caracas',
+        userType: input.userType ?? 'interno',
+        externalOrganization: input.externalOrganization?.trim() || undefined,
+        accessExpiresAt: input.accessExpiresAt ?? null,
         emailVerified: false,
         active: true,
         createdAt: now,
         updatedAt: now,
       };
-      // Guardar perfil RBAC usando el Firestore del Administrador autenticado
       await setDoc(doc(db, 'users', uid), profile);
-      // Enviar enlace de restablecimiento para que defina su clave personal si se solicitó
       if (input.sendResetEmail && auth) {
         await sendPasswordResetEmail(auth, cleanEmail).catch(() => {});
       }
@@ -409,7 +432,6 @@ export async function provisionUserAccount(input: NewUserAccountInput): Promise<
     }
   }
 
-  // Modo local persistente
   const state = getInitialLocalState();
   if (state.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
     throw new Error('Ya existe un usuario registrado con ese correo electrónico.');
@@ -425,7 +447,10 @@ export async function provisionUserAccount(input: NewUserAccountInput): Promise<
     gerenciaId: input.gerenciaId || null,
     employeeId: input.employeeId,
     positionId: input.positionId,
-    sede: input.sede?.trim() || 'PLANTA BOLEITA — Caracas',
+    sede: input.sede?.trim() || 'PLANTA BOLEITA · Caracas',
+    userType: input.userType ?? 'interno',
+    externalOrganization: input.externalOrganization?.trim() || undefined,
+    accessExpiresAt: input.accessExpiresAt ?? null,
     emailVerified: true,
     active: true,
     createdAt: now,
@@ -435,7 +460,21 @@ export async function provisionUserAccount(input: NewUserAccountInput): Promise<
 
 export async function updateUserAccessProfile(
   uid: string,
-  updates: Partial<Pick<UserProfile, 'displayName' | 'title' | 'role' | 'gerenciaId' | 'employeeId' | 'sede' | 'active'>>
+  updates: Partial<
+    Pick<
+      UserProfile,
+      | 'displayName'
+      | 'title'
+      | 'role'
+      | 'gerenciaId'
+      | 'employeeId'
+      | 'sede'
+      | 'active'
+      | 'userType'
+      | 'externalOrganization'
+      | 'accessExpiresAt'
+    >
+  >
 ): Promise<void> {
   if (isFirebaseConfigured && db) {
     try {
@@ -456,7 +495,9 @@ export async function loadAllCollections(): Promise<AppState> {
     return localFallback;
   }
   const firestore = db;
-  const colNames: Array<keyof AppState> = [
+  const colNames: Array<
+    Exclude<keyof AppState, 'activeAudit'>
+  > = [
     'users',
     'gerencias',
     'positions',
@@ -467,9 +508,14 @@ export async function loadAllCollections(): Promise<AppState> {
     'orgChartHistory',
     'dcHistory',
     'auditLogs',
+    'auditReports',
+    'notifications',
+    'messages',
   ];
 
-  const fetchOne = async (name: keyof AppState): Promise<[keyof AppState, unknown[]]> => {
+  const fetchOne = async (
+    name: Exclude<keyof AppState, 'activeAudit'>
+  ): Promise<[Exclude<keyof AppState, 'activeAudit'>, unknown[]]> => {
     try {
       const snap = await Promise.race([
         getDocs(collection(firestore, name)),
@@ -483,75 +529,110 @@ export async function loadAllCollections(): Promise<AppState> {
       });
       return [name, rows];
     } catch {
-      // Según las reglas RBAC, algunos roles no leen colecciones restringidas
       return [name, []];
     }
   };
 
-  const entries = await Promise.all(colNames.map((name) => fetchOne(name)));
-  const loaded = Object.fromEntries(entries) as Record<keyof AppState, unknown[]>;
+  const fetchActiveAudit = async (): Promise<ActiveAuditSession | null> => {
+    try {
+      const snap = await Promise.race([
+        getDoc(doc(firestore, 'auditSessions', 'current')),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Firestore timeout')), 6000)
+        ),
+      ]);
+      if (snap.exists()) {
+        const data = snap.data() as ActiveAuditSession;
+        return data.active ? data : null;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
 
-  const state = loaded as unknown as AppState;
-  // Si Firestore todavía no tiene datos organizacionales sembrados, combinar con catálogo base local para vista operativa
-  if (state.gerencias.length === 0 && state.positions.length === 0) {
-    return {
-      ...localFallback,
-      users: state.users.length > 0 ? state.users : localFallback.users,
-    };
+  const [entries, activeAudit] = await Promise.all([
+    Promise.all(colNames.map((name) => fetchOne(name))),
+    fetchActiveAudit(),
+  ]);
+
+  const loaded = Object.fromEntries(entries) as Record<Exclude<keyof AppState, 'activeAudit'>, unknown[]>;
+  return {
+    ...(loaded as unknown as Omit<AppState, 'activeAudit'>),
+    activeAudit,
+  };
+}
+
+export async function saveActiveAuditSession(session: ActiveAuditSession | null): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    try {
+      if (session) {
+        await setDoc(doc(db, 'auditSessions', 'current'), session, { merge: true });
+      } else {
+        await setDoc(
+          doc(db, 'auditSessions', 'current'),
+          { id: 'current', active: false, endedAt: new Date().toISOString() },
+          { merge: true }
+        );
+      }
+    } catch (err) {
+      console.warn('Firestore auditSessions fallback:', err);
+    }
   }
-  return state;
 }
 
 /**
- * Carga masiva controlada (writeBatch) de la estructura inicial hacia Cloud Firestore.
- * Útil la primera vez que el Administrador conecta un proyecto Firebase nuevo.
+ * Limpia todas las colecciones organizacionales en Firestore para dejar la app en blanco
+ * conservando intacta la colección `users` (tu cuenta Administradora y usuarios registrados).
  */
-export async function seedInitialDataToFirestore(
-  state: AppState
-): Promise<{ totalDocs: number }> {
+export async function clearOrganizationalDataInFirestore(): Promise<{ deletedDocs: number }> {
   if (!isFirebaseConfigured || !db) {
-    throw new Error('La conexión a Firebase no está activa en este entorno.');
+    return { deletedDocs: 0 };
   }
   const firestore = db;
-  const collectionsToSeed: Array<{ name: keyof AppState; items: Array<{ id?: string; uid?: string }> }> = [
-    { name: 'gerencias', items: state.gerencias },
-    { name: 'positions', items: state.positions },
-    { name: 'employees', items: state.employees },
-    { name: 'jobDescriptions', items: state.jobDescriptions },
-    { name: 'smartObjectives', items: state.smartObjectives },
-    { name: 'temporaryAccess', items: state.temporaryAccess },
-    { name: 'orgChartHistory', items: state.orgChartHistory },
-    { name: 'dcHistory', items: state.dcHistory },
-    { name: 'auditLogs', items: state.auditLogs },
+  const collectionsToClear = [
+    'gerencias',
+    'positions',
+    'employees',
+    'jobDescriptions',
+    'smartObjectives',
+    'temporaryAccess',
+    'orgChartHistory',
+    'dcHistory',
+    'auditLogs',
+    'auditReports',
+    'notifications',
+    'messages',
+    'auditSessions',
   ];
 
-  let totalDocs = 0;
-  let batch = writeBatch(firestore);
-  let batchOps = 0;
-
-  for (const group of collectionsToSeed) {
-    for (const item of group.items) {
-      const docId = item.id ?? item.uid;
-      if (!docId) continue;
-      batch.set(doc(firestore, group.name, docId), item, { merge: true });
-      batchOps += 1;
-      totalDocs += 1;
-      if (batchOps >= 400) {
-        await batch.commit();
-        batch = writeBatch(firestore);
-        batchOps = 0;
+  let deletedDocs = 0;
+  for (const colName of collectionsToClear) {
+    try {
+      const snap = await getDocs(collection(firestore, colName));
+      if (snap.empty) continue;
+      let batch = writeBatch(firestore);
+      let ops = 0;
+      for (const d of snap.docs) {
+        batch.delete(d.ref);
+        ops += 1;
+        deletedDocs += 1;
+        if (ops >= 400) {
+          await batch.commit();
+          batch = writeBatch(firestore);
+          ops = 0;
+        }
       }
+      if (ops > 0) await batch.commit();
+    } catch (err) {
+      console.warn(`No se pudo limpiar colección ${colName}:`, err);
     }
   }
-
-  if (batchOps > 0) {
-    await batch.commit();
-  }
-  return { totalDocs };
+  return { deletedDocs };
 }
 
 export async function persistDocument<T extends object>(
-  collectionName: keyof AppState | 'users',
+  collectionName: Exclude<keyof AppState, 'activeAudit'> | 'users',
   docId: string,
   data: T | undefined
 ): Promise<void> {
@@ -565,7 +646,7 @@ export async function persistDocument<T extends object>(
 }
 
 export async function updateFirestoreDoc(
-  collectionName: keyof AppState,
+  collectionName: Exclude<keyof AppState, 'activeAudit'>,
   docId: string,
   partialData: Record<string, unknown>
 ): Promise<void> {
@@ -579,7 +660,7 @@ export async function updateFirestoreDoc(
 }
 
 export async function deleteFirestoreDoc(
-  collectionName: keyof AppState,
+  collectionName: Exclude<keyof AppState, 'activeAudit'>,
   docId: string
 ): Promise<void> {
   if (isFirebaseConfigured && db) {
@@ -639,14 +720,12 @@ export async function compressSignatureToBase64(
         ctx.clearRect(0, 0, targetW, targetH);
         ctx.drawImage(img, 0, 0, targetW, targetH);
 
-        // Mantener transparencia como PNG compacto si pesa <= 95 KB (ideal para firmas trazadas o PNG transparentes)
         const pngOut = canvas.toDataURL('image/png');
         if (pngOut.length <= 95_000) {
           resolve(pngOut);
           return;
         }
 
-        // Si es una foto/escaneo grande (JPG o PNG denso), escalar ligeramente y comprimir en JPEG limpio sobre blanco
         const smallerW = Math.max(1, Math.round(targetW * 0.78));
         const smallerH = Math.max(1, Math.round(targetH * 0.78));
         const jpgCanvas = document.createElement('canvas');
@@ -677,4 +756,3 @@ export async function uploadSignatureImage(
 ): Promise<string> {
   return compressSignatureToBase64(dataUrl);
 }
-

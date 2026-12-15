@@ -24,6 +24,7 @@ import { jsPDF } from 'jspdf';
 import { isManagerialLevel } from '../utils/rbac';
 import type {
   AuditLogEntry,
+  AuditReport,
   Employee,
   Gerencia,
   JobDescription,
@@ -2233,4 +2234,110 @@ export async function exportRecruitmentFlyerPdf(
   const slug = cfg.positionCode.replace(/[^A-Za-z0-9-_]/g, '');
   pdf.save(`Flyer_Vacante_LaSante_${slug}.pdf`);
 }
+
+export const exportAuditSummaryPdf = exportAuditReportPdf;
+
+/**
+ * Exporta un Informe de Resultados de Auditoría SGC/SGI individual a PDF corporativo (solo roles autorizados).
+ */
+export async function exportSingleAuditReportPdf(
+  report: AuditReport,
+  permissions: RolePermissions
+): Promise<void> {
+  if (!permissions.canDownloadAuditReports) {
+    throw new Error('Su rol no tiene permiso para descargar informes de auditoría.');
+  }
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'letter' });
+  const pageW = pdf.internal.pageSize.getWidth();
+  const pageH = pdf.internal.pageSize.getHeight();
+  const margin = 16;
+  const contentW = pageW - margin * 2;
+  let y = 16;
+
+  // Membrete institucional
+  pdf.setFillColor(15, 35, 71);
+  pdf.rect(0, 0, pageW, 28, 'F');
+  pdf.setTextColor(255, 255, 255);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(13);
+  pdf.text('LABORATORIOS LA SANTÉ C.A.', margin, 12);
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(9.5);
+  pdf.text('Informe de Resultados de Auditoría · Sistema de Gestión de la Información (SGI)', margin, 18.5);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text(`Código: ${report.code}`, pageW - margin, 12, { align: 'right' });
+  pdf.setFont('helvetica', 'normal');
+  pdf.text(`Fecha: ${report.auditDate}`, pageW - margin, 18.5, { align: 'right' });
+
+  y = 36;
+  pdf.setTextColor(15, 23, 42);
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(13.5);
+  const titleLines = pdf.splitTextToSize(report.title, contentW);
+  pdf.text(titleLines, margin, y);
+  y += titleLines.length * 6 + 4;
+
+  // Metadatos en recuadro sobrio
+  pdf.setDrawColor(226, 232, 240);
+  pdf.setFillColor(248, 250, 252);
+  pdf.roundedRect(margin, y, contentW, 24, 2, 2, 'FD');
+  pdf.setFontSize(9);
+  pdf.setTextColor(71, 85, 105);
+  pdf.setFont('helvetica', 'bold');
+  pdf.text('Auditor:', margin + 4, y + 6.5);
+  pdf.text('Tipo:', margin + 98, y + 6.5);
+  pdf.text('Estatus:', margin + 4, y + 13.5);
+  pdf.text('Alcance:', margin + 98, y + 13.5);
+  pdf.text('Emitido:', margin + 4, y + 20);
+
+  pdf.setFont('helvetica', 'normal');
+  pdf.setTextColor(15, 23, 42);
+  pdf.text(`${report.auditorName}${report.auditorOrg ? ` (${report.auditorOrg})` : ''}`, margin + 22, y + 6.5);
+  pdf.text(`Auditoría ${report.auditType}`, margin + 112, y + 6.5);
+  pdf.text(report.status, margin + 22, y + 13.5);
+  pdf.text((report.scope || 'General SGI').slice(0, 42), margin + 116, y + 13.5);
+  pdf.text(new Date(report.submittedAt).toLocaleString('es-VE'), margin + 22, y + 20);
+  y += 32;
+
+  const drawSection = (heading: string, text: string) => {
+    const safeText = text?.trim() || 'Sin registros en este apartado.';
+    const lines = pdf.splitTextToSize(safeText, contentW - 8);
+    const boxH = Math.max(18, lines.length * 5 + 11);
+    if (y + boxH > pageH - 18) {
+      pdf.addPage();
+      y = 18;
+    }
+    pdf.setFillColor(30, 58, 138);
+    pdf.rect(margin, y, contentW, 7.5, 'F');
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(9.5);
+    pdf.text(heading, margin + contentW / 2, y + 5.2, { align: 'center' });
+
+    pdf.setDrawColor(203, 213, 225);
+    pdf.rect(margin, y + 7.5, contentW, boxH - 7.5, 'S');
+    pdf.setTextColor(15, 23, 42);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9.2);
+    pdf.text(lines, margin + 4, y + 13);
+    y += boxH + 6;
+  };
+
+  drawSection('1. Hallazgos de Auditoría', report.findings);
+  drawSection('2. Observaciones Técnicas SGC / SGI', report.observations);
+  drawSection('3. Recomendaciones y Acciones Sugeridas', report.recommendations);
+
+  // Pie de página
+  pdf.setFontSize(8);
+  pdf.setTextColor(100, 116, 139);
+  pdf.text(
+    `Documento generado por LA-SANT-2.0 · Auditor: ${report.auditorEmail}`,
+    margin,
+    pageH - 10
+  );
+
+  const safeCode = report.code.replace(/[^A-Za-z0-9-_]/g, '');
+  pdf.save(`Informe_Auditoria_${safeCode}.pdf`);
+}
+
 

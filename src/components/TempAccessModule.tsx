@@ -7,7 +7,6 @@ import {
   RefreshCw,
   Copy,
   Check,
-  ShieldCheck,
   Users,
   UserPlus,
   Mail,
@@ -18,14 +17,21 @@ import {
   X,
   Eye,
   EyeOff,
-  Sparkles,
-  CloudUpload,
+  Building2,
+  Calendar,
+  RotateCcw,
 } from 'lucide-react';
 import StatusBadge from './StatusBadge';
-import { ROLES, ROLE_META, isGrantActive, formatRemainingTime } from '../utils/rbac';
-import { isFirebaseConfigured } from '../firebase/config';
+import {
+  ROLES,
+  ROLE_META,
+  isGrantActive,
+  isUserAccessExpired,
+  formatRemainingTime,
+} from '../utils/rbac';
 import type {
   AppState,
+  Employee,
   NewUserAccountInput,
   RoleId,
   TempAccessType,
@@ -52,10 +58,24 @@ interface TempAccessModuleProps {
   onCreateUser: (input: NewUserAccountInput) => Promise<void>;
   onUpdateUser: (
     uid: string,
-    updates: Partial<Pick<UserProfile, 'displayName' | 'title' | 'role' | 'gerenciaId' | 'employeeId' | 'sede' | 'active'>>
+    updates: Partial<
+      Pick<
+        UserProfile,
+        | 'displayName'
+        | 'title'
+        | 'role'
+        | 'gerenciaId'
+        | 'employeeId'
+        | 'sede'
+        | 'active'
+        | 'userType'
+        | 'externalOrganization'
+        | 'accessExpiresAt'
+      >
+    >
   ) => Promise<void>;
   onSendUserResetEmail: (email: string) => Promise<void>;
-  onSeedCloudData?: () => Promise<void>;
+  onResetBlankDatabase?: () => Promise<void>;
   onGrantAccess: (input: NewTempAccessInput) => void;
   onRevokeAccess: (grantId: string) => void;
   onExtendAccess: (grantId: string, extraHours: number) => void;
@@ -69,6 +89,16 @@ function generateTempPassword(): string {
     out += chars[Math.floor(Math.random() * chars.length)];
   }
   return out;
+}
+
+function addDaysIsoDate(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function endOfDayIso(dateStr: string): string {
+  return `${dateStr}T23:59:59.000Z`;
 }
 
 const ROLE_OPTIONS: RoleId[] = [
@@ -85,7 +115,7 @@ export default function TempAccessModule({
   onCreateUser,
   onUpdateUser,
   onSendUserResetEmail,
-  onSeedCloudData,
+  onResetBlankDatabase,
   onGrantAccess,
   onRevokeAccess,
   onExtendAccess,
@@ -93,33 +123,43 @@ export default function TempAccessModule({
 }: TempAccessModuleProps) {
   const [activeTab, setActiveTab] = useState<'usuarios' | 'temporales'>('usuarios');
 
-  // --- Estado Tab 1: Directorio de Usuarios y Roles ---
+  // --- Filtros Directorio de Usuarios ---
   const [userSearch, setUserSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
-  const [showCreateForm, setShowCreateForm] = useState(false);
-  const [creatingUser, setCreatingUser] = useState(false);
-  const [createError, setCreateError] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+
+  // --- Modal Registrar Nuevo Usuario (Interno vs Externo) ---
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+  const [userType, setUserType] = useState<'interno' | 'externo'>('interno');
+  const [payrollQuery, setPayrollQuery] = useState('');
+  const [payrollDropdownOpen, setPayrollDropdownOpen] = useState(false);
 
   const [newName, setNewName] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newRole, setNewRole] = useState<RoleId>(ROLES.GERENTE_AREA);
   const [newTitle, setNewTitle] = useState('');
-  const [newGerenciaId, setNewGerenciaId] = useState<string>(state.gerencias[0]?.id ?? '');
+  const [newGerenciaId, setNewGerenciaId] = useState<string>('');
   const [newEmployeeId, setNewEmployeeId] = useState<string>('');
-  const [newSede, setNewSede] = useState('PLANTA BOLEITA — Caracas');
+  const [newPositionId, setNewPositionId] = useState<string>('');
+  const [newSede, setNewSede] = useState('PLANTA BOLEITA · Caracas');
+  const [externalOrg, setExternalOrg] = useState('');
+  const [accessExpiryDate, setAccessExpiryDate] = useState<string>(() => addDaysIsoDate(15));
   const [newPassword, setNewPassword] = useState(() => generateTempPassword());
+  const [showPassword, setShowPassword] = useState(false);
   const [sendResetOnCreate, setSendResetOnCreate] = useState(true);
+  const [creatingUser, setCreatingUser] = useState(false);
+  const [createError, setCreateError] = useState('');
 
+  // --- Edición en línea ---
   const [editingUid, setEditingUid] = useState<string | null>(null);
   const [editRole, setEditRole] = useState<RoleId>(ROLES.GERENTE_AREA);
   const [editGerenciaId, setEditGerenciaId] = useState<string>('');
   const [editTitle, setEditTitle] = useState<string>('');
+  const [editExpiryDate, setEditExpiryDate] = useState<string>('');
   const [savingEdit, setSavingEdit] = useState(false);
-  const [seedingCloud, setSeedingCloud] = useState(false);
+  const [resettingDb, setResettingDb] = useState(false);
 
-  // --- Estado Tab 2: Ventanas de Acceso Temporal ---
+  // --- Tab 2: Ventanas de Acceso Temporal ---
   const [grantType, setGrantType] = useState<TempAccessType>('gerente_dc_edit');
   const [selectedTargetEmail, setSelectedTargetEmail] = useState('');
   const [selectedDcId, setSelectedDcId] = useState(state.jobDescriptions[0]?.id ?? '');
@@ -129,27 +169,110 @@ export default function TempAccessModule({
   const [grantSearch, setGrantSearch] = useState('');
   const [grantStatusFilter, setGrantStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
 
+  const requiresExpiry = newRole === ROLES.AUDITOR_SGC || userType === 'externo';
+  const maxExternalDate = addDaysIsoDate(31);
+  const todayDate = new Date().toISOString().slice(0, 10);
+
+  const payrollMatches = useMemo(() => {
+    const q = payrollQuery.trim().toLowerCase();
+    return state.employees
+      .filter((emp) => {
+        if (!q) return true;
+        const pos = state.positions.find((p) => p.id === emp.positionId);
+        return (
+          emp.fullName.toLowerCase().includes(q) ||
+          emp.email.toLowerCase().includes(q) ||
+          emp.ci.toLowerCase().includes(q) ||
+          (pos?.title ?? '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 8);
+  }, [state.employees, state.positions, payrollQuery]);
+
+  const selectPayrollEmployee = (emp: Employee) => {
+    const pos = state.positions.find((p) => p.id === emp.positionId);
+    setNewEmployeeId(emp.id);
+    setNewPositionId(emp.positionId);
+    setNewName(emp.fullName);
+    setNewEmail(emp.email);
+    setNewTitle(pos?.title ?? emp.positionTitle ?? '');
+    setNewGerenciaId(emp.gerenciaId);
+    setNewSede(emp.sede || emp.localidad || 'PLANTA BOLEITA · Caracas');
+    setPayrollQuery(emp.fullName);
+    setPayrollDropdownOpen(false);
+    if (pos && (pos.level === 'Grupo gerencial' || pos.level === 'Comité ejecutivo')) {
+      setNewRole(ROLES.GERENTE_AREA);
+    } else {
+      setNewRole(ROLES.COLABORADOR);
+    }
+  };
+
+  const resetCreateForm = () => {
+    setUserType('interno');
+    setPayrollQuery('');
+    setPayrollDropdownOpen(false);
+    setNewName('');
+    setNewEmail('');
+    setNewRole(ROLES.GERENTE_AREA);
+    setNewTitle('');
+    setNewGerenciaId(state.gerencias[0]?.id ?? '');
+    setNewEmployeeId('');
+    setNewPositionId('');
+    setNewSede('PLANTA BOLEITA · Caracas');
+    setExternalOrg('');
+    setAccessExpiryDate(addDaysIsoDate(15));
+    setNewPassword(generateTempPassword());
+    setCreateError('');
+  };
+
+  const openCreateModal = () => {
+    resetCreateForm();
+    setCreateModalOpen(true);
+  };
+
+  const handleUserTypeSwitch = (nextType: 'interno' | 'externo') => {
+    setUserType(nextType);
+    setCreateError('');
+    setNewName('');
+    setNewEmail('');
+    setNewTitle('');
+    setNewEmployeeId('');
+    setNewPositionId('');
+    setPayrollQuery('');
+    if (nextType === 'externo') {
+      setNewRole(ROLES.AUDITOR_SGC);
+      setNewGerenciaId('');
+      setAccessExpiryDate(addDaysIsoDate(15));
+    } else {
+      setExternalOrg('');
+      setNewRole(ROLES.GERENTE_AREA);
+    }
+  };
+
   const userStats = useMemo(() => {
     const total = state.users.length;
-    const active = state.users.filter((u) => u.active !== false).length;
-    const suspended = total - active;
-    const managers = state.users.filter((u) => u.role === ROLES.GERENTE_AREA).length;
-    return { total, active, suspended, managers };
+    const active = state.users.filter(
+      (u) => u.active !== false && !isUserAccessExpired(u.accessExpiresAt)
+    ).length;
+    const suspendedOrExpired = total - active;
+    const auditors = state.users.filter((u) => u.role === ROLES.AUDITOR_SGC).length;
+    return { total, active, suspendedOrExpired, auditors };
   }, [state.users]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
     return state.users.filter((u) => {
       if (roleFilter !== 'all' && u.role !== roleFilter) return false;
-      const isActive = u.active !== false;
-      if (statusFilter === 'active' && !isActive) return false;
-      if (statusFilter === 'suspended' && isActive) return false;
+      const isEnabled = u.active !== false && !isUserAccessExpired(u.accessExpiresAt);
+      if (statusFilter === 'active' && !isEnabled) return false;
+      if (statusFilter === 'suspended' && isEnabled) return false;
       if (!q) return true;
       const gerName = state.gerencias.find((g) => g.id === u.gerenciaId)?.name ?? '';
       return (
         u.displayName.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q) ||
         u.title.toLowerCase().includes(q) ||
+        (u.externalOrganization ?? '').toLowerCase().includes(q) ||
         gerName.toLowerCase().includes(q)
       );
     });
@@ -188,7 +311,7 @@ export default function TempAccessModule({
       email: e.email,
       name: e.fullName,
       dcId: pos?.dcId ?? '',
-      label: `${e.fullName} — ${pos?.title ?? 'Sin cargo'} (${e.dcSigned ? 'Firmada' : 'Sin firmar'})`,
+      label: `${e.fullName} · ${pos?.title ?? 'Sin cargo'} (${e.dcSigned ? 'Firmada' : 'Sin firmar'})`,
       gerenciaName: ger?.name ?? '',
     };
   });
@@ -197,31 +320,36 @@ export default function TempAccessModule({
     e.preventDefault();
     setCreateError('');
     if (!newName.trim() || !newEmail.trim() || newPassword.length < 8) {
-      setCreateError('Complete nombre, correo corporativo y una contraseña inicial de al menos 8 caracteres.');
+      setCreateError('Complete nombre, correo y una contraseña inicial de al menos 8 caracteres.');
+      return;
+    }
+    if (userType === 'externo' && !externalOrg.trim()) {
+      setCreateError('Indique la empresa o entidad externa del usuario.');
+      return;
+    }
+    if (requiresExpiry && !accessExpiryDate) {
+      setCreateError('Defina la fecha límite de vigencia de acceso (obligatoria para Auditores y Externos).');
       return;
     }
     const needsGerencia = newRole === ROLES.GERENTE_AREA || newRole === ROLES.COLABORADOR;
     setCreatingUser(true);
     try {
-      const linkedEmp = newEmployeeId ? state.employees.find((emp) => emp.id === newEmployeeId) : undefined;
       await onCreateUser({
         displayName: newName.trim(),
         email: newEmail.trim().toLowerCase(),
         password: newPassword,
         role: newRole,
-        title: newTitle.trim() || ROLE_META[newRole].shortLabel,
-        gerenciaId: needsGerencia ? (linkedEmp?.gerenciaId || newGerenciaId || null) : null,
-        employeeId: linkedEmp?.id,
-        positionId: linkedEmp?.positionId,
-        sede: newSede.trim() || 'PLANTA BOLEITA — Caracas',
+        title: newTitle.trim() || (userType === 'externo' ? 'Auditor Externo SGC' : ROLE_META[newRole].shortLabel),
+        gerenciaId: needsGerencia ? (newGerenciaId || null) : null,
+        employeeId: userType === 'interno' ? (newEmployeeId || undefined) : undefined,
+        positionId: userType === 'interno' ? (newPositionId || undefined) : undefined,
+        sede: newSede.trim() || 'PLANTA BOLEITA · Caracas',
+        userType,
+        externalOrganization: userType === 'externo' ? externalOrg.trim() : undefined,
+        accessExpiresAt: requiresExpiry && accessExpiryDate ? endOfDayIso(accessExpiryDate) : null,
         sendResetEmail: sendResetOnCreate,
       });
-      setNewName('');
-      setNewEmail('');
-      setNewTitle('');
-      setNewEmployeeId('');
-      setNewPassword(generateTempPassword());
-      setShowCreateForm(false);
+      setCreateModalOpen(false);
     } catch (err) {
       setCreateError(err instanceof Error ? err.message : 'No fue posible registrar el usuario.');
     } finally {
@@ -234,16 +362,19 @@ export default function TempAccessModule({
     setEditRole(u.role);
     setEditGerenciaId(u.gerenciaId ?? '');
     setEditTitle(u.title);
+    setEditExpiryDate(u.accessExpiresAt ? u.accessExpiresAt.slice(0, 10) : addDaysIsoDate(15));
   };
 
   const saveEditedUser = async (uid: string) => {
     setSavingEdit(true);
     try {
       const needsGerencia = editRole === ROLES.GERENTE_AREA || editRole === ROLES.COLABORADOR;
+      const needsExp = editRole === ROLES.AUDITOR_SGC;
       await onUpdateUser(uid, {
         role: editRole,
         gerenciaId: needsGerencia ? (editGerenciaId || null) : null,
         title: editTitle.trim(),
+        accessExpiresAt: needsExp && editExpiryDate ? endOfDayIso(editExpiryDate) : null,
       });
       setEditingUid(null);
     } finally {
@@ -260,13 +391,17 @@ export default function TempAccessModule({
     await onUpdateUser(u.uid, { active: nextActive });
   };
 
-  const handleSeedCloud = async () => {
-    if (!onSeedCloudData) return;
-    setSeedingCloud(true);
+  const handleResetBlankDb = async () => {
+    if (!onResetBlankDatabase) return;
+    const confirmed = window.confirm(
+      'Esto dejará vacías las gerencias, cargos, nómina, DC, objetivos e informes para iniciar una demostración desde cero (su usuario Administrador se conserva intacto). ¿Desea continuar?'
+    );
+    if (!confirmed) return;
+    setResettingDb(true);
     try {
-      await onSeedCloudData();
+      await onResetBlankDatabase();
     } finally {
-      setSeedingCloud(false);
+      setResettingDb(false);
     }
   };
 
@@ -274,8 +409,11 @@ export default function TempAccessModule({
     e.preventDefault();
     if (grantType === 'gerente_dc_edit') {
       const target = managerTargets.find((m) => m.email === selectedTargetEmail) ?? managerTargets[0];
-      const dc = state.jobDescriptions.find((d) => d.id === selectedDcId);
-      if (!target || !dc) return;
+      const dc = state.jobDescriptions.find((d) => d.id === selectedDcId) ?? state.jobDescriptions[0];
+      if (!target || !dc) {
+        onToast?.('Cargue la nómina y cree al menos una Descripción de Cargo antes de otorgar permisos.');
+        return;
+      }
       onGrantAccess({
         type: 'gerente_dc_edit',
         targetEmail: target.email,
@@ -322,83 +460,73 @@ export default function TempAccessModule({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Encabezado */}
+      {/* Encabezado limpio */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-bold tracking-tight text-[#1E3A8A]">
-            Administración de Usuarios, Roles y Accesos
+          <h1 className="text-[22px] font-bold tracking-tight text-slate-900">
+            Usuarios, Roles y Accesos
           </h1>
-          <p className="mt-1 text-[13.5px] text-slate-600">
-            Gestione cuentas corporativas, asigne permisos por portal (RBAC), suspenda accesos y controle ventanas temporales de edición o firma.
+          <p className="mt-0.5 text-[13.5px] text-slate-600">
+            Registre usuarios internos desde la nómina o auditores externos con vigencia temporal, y controle accesos a documentos.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {isFirebaseConfigured && onSeedCloudData && (
+          {onResetBlankDatabase && (
             <button
               type="button"
-              onClick={handleSeedCloud}
-              disabled={seedingCloud}
-              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-3.5 text-xs font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE] disabled:opacity-60"
+              onClick={handleResetBlankDb}
+              disabled={resettingDb}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-50"
             >
-              <CloudUpload size={14} />
-              {seedingCloud ? 'Sincronizando datos...' : 'Inicializar catálogo en la nube'}
+              <RotateCcw size={14} />
+              {resettingDb ? 'Reiniciando...' : 'Dejar base en blanco'}
             </button>
           )}
-          {activeTab === 'usuarios' && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowCreateForm((v) => !v);
-                setCreateError('');
-              }}
-              className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-4 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#5B21B6]"
-            >
-              <UserPlus size={15} />
-              {showCreateForm ? 'Ocultar formulario' : 'Registrar Nuevo Usuario'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#172554]"
+          >
+            <UserPlus size={15} /> Registrar nuevo usuario
+          </button>
         </div>
       </div>
 
-      {/* Pestañas principales */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+      {/* Pestañas segmentadas limpias */}
+      <div className="inline-flex w-fit flex-wrap rounded-lg bg-slate-100 p-1" role="tablist">
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'usuarios'}
           onClick={() => setActiveTab('usuarios')}
-          className={`inline-flex h-9.5 items-center gap-2 rounded-lg px-4 text-xs font-semibold transition ${
+          className={`inline-flex h-8.5 items-center gap-2 rounded-md px-3.5 text-[13px] font-medium transition-colors ${
             activeTab === 'usuarios'
-              ? 'bg-[#1E3A8A] text-white shadow-2xs'
-              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              ? 'bg-white text-[#1E3A8A] shadow-2xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <Users size={15} />
-          Directorio de Usuarios y Roles
-          <span
-            className={`tabular-nums rounded-full px-2 py-0.5 text-[11px] font-bold ${
-              activeTab === 'usuarios' ? 'bg-white/20 text-white' : 'bg-[#EFF6FF] text-[#1D4ED8]'
-            }`}
-          >
+          <Users size={14} />
+          Directorio de usuarios
+          <span className="tabular-nums rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
             {userStats.total}
           </span>
         </button>
 
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'temporales'}
           onClick={() => setActiveTab('temporales')}
-          className={`inline-flex h-9.5 items-center gap-2 rounded-lg px-4 text-xs font-semibold transition ${
+          className={`inline-flex h-8.5 items-center gap-2 rounded-md px-3.5 text-[13px] font-medium transition-colors ${
             activeTab === 'temporales'
-              ? 'bg-[#6D28D9] text-white shadow-2xs'
-              : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              ? 'bg-white text-[#1E3A8A] shadow-2xs'
+              : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          <KeyRound size={15} />
-          Ventanas de Acceso Temporal
-          <span
-            className={`tabular-nums rounded-full px-2 py-0.5 text-[11px] font-bold ${
-              activeTab === 'temporales' ? 'bg-white/20 text-white' : 'bg-[#F5F3FF] text-[#6D28D9]'
-            }`}
-          >
+          <KeyRound size={14} />
+          Accesos temporales a documentos
+          <span className="tabular-nums rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
             {activeGrantsCount}
           </span>
         </button>
@@ -406,240 +534,33 @@ export default function TempAccessModule({
 
       {activeTab === 'usuarios' ? (
         <div className="flex flex-col gap-6">
-          {/* KPIs semánticos de usuarios */}
+          {/* 4 métricas sobrias sin bordes gruesos */}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 border-t-[3px] border-t-[#1D4ED8] bg-white p-4 shadow-2xs">
-              <div className="text-xs font-semibold text-slate-500">Cuentas Registradas</div>
-              <div className="tabular-nums mt-1.5 text-2xl font-bold text-[#1E3A8A]">{userStats.total}</div>
-              <div className="mt-1 text-[11.5px] text-slate-500">5 perfiles RBAC institucionales</div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="text-[12.5px] font-medium text-slate-500">Cuentas registradas</div>
+              <div className="tabular-nums mt-1.5 text-2xl font-bold text-slate-900">{userStats.total}</div>
             </div>
-            <div className="rounded-xl border border-slate-200 border-t-[3px] border-t-[#059669] bg-white p-4 shadow-2xs">
-              <div className="text-xs font-semibold text-slate-500">Accesos Activos</div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="text-[12.5px] font-medium text-slate-500">Accesos activos</div>
               <div className="tabular-nums mt-1.5 text-2xl font-bold text-[#047857]">{userStats.active}</div>
-              <div className="mt-1 text-[11.5px] text-slate-500">Habilitados para iniciar sesión</div>
             </div>
-            <div className="rounded-xl border border-slate-200 border-t-[3px] border-t-[#7C3AED] bg-white p-4 shadow-2xs">
-              <div className="text-xs font-semibold text-slate-500">Gerentes de Área</div>
-              <div className="tabular-nums mt-1.5 text-2xl font-bold text-[#6D28D9]">{userStats.managers}</div>
-              <div className="mt-1 text-[11.5px] text-slate-500">Validación de organigramas y DC</div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="text-[12.5px] font-medium text-slate-500">Auditores temporales</div>
+              <div className="tabular-nums mt-1.5 text-2xl font-bold text-slate-900">{userStats.auditors}</div>
             </div>
-            <div className="rounded-xl border border-slate-200 border-t-[3px] border-t-[#DC2626] bg-white p-4 shadow-2xs">
-              <div className="text-xs font-semibold text-slate-500">Accesos Suspendidos</div>
-              <div className="tabular-nums mt-1.5 text-2xl font-bold text-[#B91C1C]">{userStats.suspended}</div>
-              <div className="mt-1 text-[11.5px] text-slate-500">Bloqueo inmediato de sesión</div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <div className="text-[12.5px] font-medium text-slate-500">Suspendidos o vencidos</div>
+              <div className="tabular-nums mt-1.5 text-2xl font-bold text-slate-900">{userStats.suspendedOrExpired}</div>
             </div>
           </div>
 
-          {/* Formulario de creación de cuenta */}
-          {showCreateForm && (
-            <div className="overflow-hidden rounded-xl border border-[#DDD6FE] bg-white shadow-2xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DDD6FE] bg-[#F5F3FF]/70 px-5 py-4">
-                <div>
-                  <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#6D28D9]">
-                    <UserPlus size={16} /> Registrar Nuevo Usuario y Asignar Rol
-                  </h2>
-                  <p className="text-xs text-slate-600">
-                    La cuenta se crea sin cerrar su sesión actual y queda vinculada de inmediato al rol y gerencia seleccionados.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateForm(false)}
-                  className="rounded-lg p-1.5 text-slate-500 hover:bg-white hover:text-slate-800"
-                  aria-label="Cerrar formulario"
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <form onSubmit={handleSubmitNewUser} className="flex flex-col gap-4 p-5">
-                {createError && (
-                  <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-medium text-[#B91C1C]">
-                    <ShieldAlert size={15} className="mt-0.5 shrink-0" />
-                    <span>{createError}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  <div>
-                    <label className="text-xs font-semibold text-slate-800">Nombre completo *</label>
-                    <input
-                      type="text"
-                      required
-                      value={newName}
-                      onChange={(e) => setNewName(e.target.value)}
-                      placeholder="Ej. Ing. Carlos Mendoza"
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-800">Correo electrónico corporativo *</label>
-                    <input
-                      type="email"
-                      required
-                      value={newEmail}
-                      onChange={(e) => setNewEmail(e.target.value)}
-                      placeholder="usuario@lasante.com.ve"
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-800">Portal / Rol asignado *</label>
-                    <select
-                      value={newRole}
-                      onChange={(e) => setNewRole(e.target.value as RoleId)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
-                    >
-                      {ROLE_OPTIONS.map((r) => (
-                        <option key={r} value={r}>
-                          {ROLE_META[r].label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-800">Cargo / Título</label>
-                    <input
-                      type="text"
-                      value={newTitle}
-                      onChange={(e) => setNewTitle(e.target.value)}
-                      placeholder="Ej. Gerente de Operaciones"
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
-                    />
-                  </div>
-
-                  {(newRole === ROLES.GERENTE_AREA || newRole === ROLES.COLABORADOR) && (
-                    <div>
-                      <label className="text-xs font-semibold text-slate-800">Gerencia asignada</label>
-                      <select
-                        value={newGerenciaId}
-                        onChange={(e) => setNewGerenciaId(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
-                      >
-                        <option value="">Sin gerencia específica</option>
-                        {state.gerencias.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.sigla} — {g.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  {newRole === ROLES.COLABORADOR && (
-                    <div>
-                      <label className="text-xs font-semibold text-slate-800">Vincular con ficha de colaborador</label>
-                      <select
-                        value={newEmployeeId}
-                        onChange={(e) => {
-                          const empId = e.target.value;
-                          setNewEmployeeId(empId);
-                          const emp = state.employees.find((x) => x.id === empId);
-                          if (emp) {
-                            if (!newName.trim()) setNewName(emp.fullName);
-                            if (!newEmail.trim()) setNewEmail(emp.email);
-                            setNewGerenciaId(emp.gerenciaId);
-                            const pos = state.positions.find((p) => p.id === emp.positionId);
-                            if (pos && !newTitle.trim()) setNewTitle(pos.title);
-                          }
-                        }}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
-                      >
-                        <option value="">Opcional: seleccionar de nómina...</option>
-                        {state.employees.map((emp) => (
-                          <option key={emp.id} value={emp.id}>
-                            {emp.fullName} ({emp.email})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="text-xs font-semibold text-slate-800">Sede</label>
-                    <input
-                      type="text"
-                      value={newSede}
-                      onChange={(e) => setNewSede(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-slate-800">Contraseña inicial *</label>
-                      <button
-                        type="button"
-                        onClick={() => setNewPassword(generateTempPassword())}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6D28D9] hover:underline"
-                      >
-                        <Sparkles size={11} /> Generar segura
-                      </button>
-                    </div>
-                    <div className="relative mt-1">
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        minLength={8}
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-9 pl-3 text-sm focus:border-[#6D28D9] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((v) => !v)}
-                        className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                        aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                      >
-                        {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={sendResetOnCreate}
-                      onChange={(e) => setSendResetOnCreate(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-300 accent-[#6D28D9]"
-                    />
-                    Enviar correo automático para que el usuario establezca su propia contraseña
-                  </label>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateForm(false)}
-                      className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={creatingUser}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-4 text-xs font-semibold text-white transition hover:bg-[#5B21B6] disabled:opacity-50"
-                    >
-                      <UserPlus size={14} />
-                      {creatingUser ? 'Creando cuenta...' : 'Crear Cuenta y Asignar Rol'}
-                    </button>
-                  </div>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* Filtros y tabla de usuarios */}
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-5 py-4">
+          {/* Tabla del directorio */}
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
               <div>
-                <h2 className="text-[15px] font-semibold text-[#1E3A8A]">Directorio Institucional de Accesos</h2>
-                <p className="text-xs text-slate-600">
-                  Administre los roles asignados, envíe enlaces de restablecimiento de clave o suspenda accesos al instante.
+                <h2 className="text-[15px] font-semibold text-slate-900">Directorio institucional</h2>
+                <p className="text-[12.5px] text-slate-500">
+                  Administre roles, vigencia temporal de auditores, contraseñas y estado de sesión.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -649,14 +570,14 @@ export default function TempAccessModule({
                     type="text"
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
-                    placeholder="Buscar nombre, correo o gerencia..."
-                    className="h-9 w-56 rounded-lg border border-slate-300 bg-white pr-3 pl-8 text-xs focus:border-[#1D4ED8] focus:outline-none"
+                    placeholder="Buscar nombre, correo..."
+                    className="h-9 w-52 rounded-lg border border-slate-200 bg-[#F8FAFC] pr-3 pl-8 text-[13px] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <select
                   value={roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value)}
-                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-[#1D4ED8] focus:outline-none"
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700"
                 >
                   <option value="all">Todos los roles</option>
                   {ROLE_OPTIONS.map((r) => (
@@ -668,11 +589,11 @@ export default function TempAccessModule({
                 <select
                   value={statusFilter}
                   onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'suspended')}
-                  className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 focus:border-[#1D4ED8] focus:outline-none"
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700"
                 >
                   <option value="all">Todos los estados</option>
                   <option value="active">Activos</option>
-                  <option value="suspended">Suspendidos</option>
+                  <option value="suspended">Suspendidos / Vencidos</option>
                 </select>
                 {hasUserFilters && (
                   <button
@@ -682,7 +603,7 @@ export default function TempAccessModule({
                       setRoleFilter('all');
                       setStatusFilter('all');
                     }}
-                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
                   >
                     <X size={13} /> Limpiar
                   </button>
@@ -693,221 +614,238 @@ export default function TempAccessModule({
             <div className="overflow-x-auto">
               <table className="w-full border-collapse text-[13.5px]">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-[#F8FAFC] text-left text-[11.5px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="px-4 py-3">Usuario y Correo</th>
-                    <th className="px-4 py-3">Rol / Portal</th>
-                    <th className="px-4 py-3">Gerencia / Sede</th>
+                  <tr className="border-b border-slate-200 bg-[#F8FAFC] text-left text-[12.5px] font-medium text-slate-600">
+                    <th className="px-5 py-3">Usuario y origen</th>
+                    <th className="px-4 py-3">Rol</th>
+                    <th className="px-4 py-3">Gerencia / Vigencia</th>
                     <th className="px-4 py-3">Estado</th>
-                    <th className="px-4 py-3">Acciones</th>
+                    <th className="px-5 py-3 text-right">Acciones</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredUsers.length === 0 ? (
-                    <tr>
-                      <td colSpan={5} className="px-5 py-10 text-center text-sm text-slate-500">
-                        No se encontraron usuarios con los filtros aplicados.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredUsers.map((u) => {
-                      const isActive = u.active !== false;
-                      const isSelf = u.uid === currentUser.uid;
-                      const isEditing = editingUid === u.uid;
-                      const ger = state.gerencias.find((g) => g.id === u.gerenciaId);
-                      const roleMeta = ROLE_META[u.role];
+                <tbody className="divide-y divide-slate-100">
+                  {filteredUsers.map((u) => {
+                    const expired = isUserAccessExpired(u.accessExpiresAt);
+                    const isActive = u.active !== false && !expired;
+                    const isSelf = u.uid === currentUser.uid;
+                    const isEditing = editingUid === u.uid;
+                    const ger = state.gerencias.find((g) => g.id === u.gerenciaId);
+                    const roleMeta = ROLE_META[u.role];
+                    const statusLabel =
+                      u.active === false
+                        ? 'Revocado'
+                        : expired
+                          ? 'Período finalizado'
+                          : 'Activo';
 
-                      return (
-                        <tr key={u.uid} className={`transition hover:bg-[#F8FAFC] ${!isActive ? 'bg-slate-50/70 opacity-80' : ''}`}>
-                          <td className="px-4 py-3.5">
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-slate-900">{u.displayName}</span>
-                              {isSelf && (
-                                <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[10.5px] font-bold text-[#1D4ED8]">
-                                  Tú
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-xs text-slate-500">{u.email}</div>
-                            {isEditing ? (
-                              <input
-                                type="text"
-                                value={editTitle}
-                                onChange={(e) => setEditTitle(e.target.value)}
-                                className="mt-1.5 w-full rounded-md border border-slate-300 px-2 py-1 text-xs focus:border-[#6D28D9] focus:outline-none"
-                                placeholder="Cargo / Título"
-                              />
-                            ) : (
-                              <div className="mt-0.5 text-[11.5px] text-slate-600">{u.title}</div>
+                    return (
+                      <tr key={u.uid} className="transition-colors hover:bg-slate-50/70">
+                        <td className="px-5 py-3.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-900">{u.displayName}</span>
+                            {isSelf && (
+                              <span className="text-xs font-medium text-[#1D4ED8]">(Tú)</span>
                             )}
-                          </td>
-
-                          <td className="px-4 py-3.5">
-                            {isEditing ? (
-                              <select
-                                value={editRole}
-                                onChange={(e) => setEditRole(e.target.value as RoleId)}
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium focus:border-[#6D28D9] focus:outline-none"
-                              >
-                                {ROLE_OPTIONS.map((r) => (
-                                  <option key={r} value={r}>
-                                    {ROLE_META[r].shortLabel}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${roleMeta.badgeClass}`}>
-                                {roleMeta.shortLabel}
+                            {u.userType === 'externo' && (
+                              <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                                Externo
                               </span>
                             )}
-                          </td>
+                          </div>
+                          <div className="text-xs text-slate-500">{u.email}</div>
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              value={editTitle}
+                              onChange={(e) => setEditTitle(e.target.value)}
+                              className="mt-1.5 w-full rounded-md border border-slate-300 px-2 py-1 text-xs focus:border-[#1E3A8A] focus:outline-none"
+                            />
+                          ) : (
+                            <div className="mt-0.5 text-xs text-slate-600">
+                              {u.title}
+                              {u.externalOrganization ? ` · ${u.externalOrganization}` : ''}
+                            </div>
+                          )}
+                        </td>
 
-                          <td className="px-4 py-3.5 text-xs text-slate-700">
-                            {isEditing && (editRole === ROLES.GERENTE_AREA || editRole === ROLES.COLABORADOR) ? (
-                              <select
-                                value={editGerenciaId}
-                                onChange={(e) => setEditGerenciaId(e.target.value)}
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs focus:border-[#6D28D9] focus:outline-none"
+                        <td className="px-4 py-3.5">
+                          {isEditing ? (
+                            <select
+                              value={editRole}
+                              onChange={(e) => setEditRole(e.target.value as RoleId)}
+                              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                            >
+                              {ROLE_OPTIONS.map((r) => (
+                                <option key={r} value={r}>
+                                  {ROLE_META[r].shortLabel}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium ${roleMeta.badgeClass}`}>
+                              {roleMeta.shortLabel}
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3.5 text-xs text-slate-700">
+                          {isEditing && editRole === ROLES.AUDITOR_SGC ? (
+                            <div className="flex flex-col gap-1">
+                              <span className="text-[11px] font-medium text-slate-500">Vigencia hasta:</span>
+                              <input
+                                type="date"
+                                value={editExpiryDate}
+                                min={todayDate}
+                                onChange={(e) => setEditExpiryDate(e.target.value)}
+                                className="tabular-nums rounded-md border border-slate-300 px-2 py-1 text-xs"
+                              />
+                            </div>
+                          ) : isEditing && (editRole === ROLES.GERENTE_AREA || editRole === ROLES.COLABORADOR) ? (
+                            <select
+                              value={editGerenciaId}
+                              onChange={(e) => setEditGerenciaId(e.target.value)}
+                              className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                            >
+                              <option value="">Sin gerencia</option>
+                              {state.gerencias.map((g) => (
+                                <option key={g.id} value={g.id}>
+                                  {g.sigla} · {g.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <>
+                              <div className="font-medium text-slate-800">
+                                {ger ? `${ger.sigla} · ${ger.name}` : 'Corporativo'}
+                              </div>
+                              {u.accessExpiresAt ? (
+                                <div className="tabular-nums mt-0.5 text-slate-500">
+                                  Hasta {new Date(u.accessExpiresAt).toLocaleDateString('es-VE')} ·{' '}
+                                  {formatRemainingTime(u.accessExpiresAt)}
+                                </div>
+                              ) : (
+                                <div className="text-slate-500">{u.sede ?? 'Caracas'}</div>
+                              )}
+                            </>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3.5">
+                          <StatusBadge status={statusLabel} />
+                        </td>
+
+                        <td className="px-5 py-3.5 text-right">
+                          {isEditing ? (
+                            <div className="inline-flex gap-1.5">
+                              <button
+                                type="button"
+                                disabled={savingEdit}
+                                onClick={() => void saveEditedUser(u.uid)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#047857] px-3 text-xs font-semibold text-white hover:bg-[#065F46]"
                               >
-                                <option value="">Sin gerencia</option>
-                                {state.gerencias.map((g) => (
-                                  <option key={g.id} value={g.id}>
-                                    {g.sigla} — {g.name}
-                                  </option>
-                                ))}
-                              </select>
-                            ) : (
-                              <>
-                                <div className="font-medium text-slate-800">{ger ? `${ger.sigla} — ${ger.name}` : 'Corporativo (Todas)'}</div>
-                                <div className="text-[11.5px] text-slate-500">{u.sede ?? 'PLANTA BOLEITA — Caracas'}</div>
-                              </>
-                            )}
-                          </td>
-
-                          <td className="px-4 py-3.5">
-                            <StatusBadge status={isActive ? 'Activo' : 'Revocado'} />
-                          </td>
-
-                          <td className="px-4 py-3.5">
-                            {isEditing ? (
-                              <div className="flex flex-wrap gap-1.5">
+                                <Check size={13} /> Guardar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingUid(null)}
+                                className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="inline-flex flex-wrap justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => startEditingUser(u)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                <Edit3 size={12} /> Editar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void onSendUserResetEmail(u.email)}
+                                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                <Mail size={12} /> Clave
+                              </button>
+                              {!isSelf && (
                                 <button
                                   type="button"
-                                  disabled={savingEdit}
-                                  onClick={() => saveEditedUser(u.uid)}
-                                  className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-50"
+                                  onClick={() => void handleToggleUserActive(u)}
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                                 >
-                                  <Check size={13} /> Guardar
+                                  {isActive ? (
+                                    <>
+                                      <XCircle size={12} className="text-[#B91C1C]" /> Suspender
+                                    </>
+                                  ) : (
+                                    <>
+                                      <CheckCircle2 size={12} className="text-[#047857]" /> Reactivar
+                                    </>
+                                  )}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingUid(null)}
-                                  className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                                >
-                                  Cancelar
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="flex flex-wrap gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => startEditingUser(u)}
-                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-2.5 text-xs font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
-                                  title="Editar rol o gerencia"
-                                >
-                                  <Edit3 size={12} /> Rol
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void onSendUserResetEmail(u.email)}
-                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-xs font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]"
-                                  title="Enviar correo para restablecer contraseña"
-                                >
-                                  <Mail size={12} /> Clave
-                                </button>
-                                {!isSelf && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleToggleUserActive(u)}
-                                    className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition ${
-                                      isActive
-                                        ? 'border-red-200 bg-white text-[#B91C1C] hover:bg-[#FEE2E2]/60'
-                                        : 'border-[#D1FAE5] bg-[#ECFDF5] text-[#047857] hover:bg-[#D1FAE5]'
-                                    }`}
-                                  >
-                                    {isActive ? (
-                                      <>
-                                        <XCircle size={12} /> Suspender
-                                      </>
-                                    ) : (
-                                      <>
-                                        <CheckCircle2 size={12} /> Reactivar
-                                      </>
-                                    )}
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </div>
         </div>
       ) : (
-        /* TAB 2: Ventanas de Acceso Temporal */
+        /* TAB 2: Accesos Temporales a Documentos */
         <div className="flex flex-col gap-6">
-          <div className="overflow-hidden rounded-xl border border-[#DDD6FE] bg-white shadow-2xs">
-            <div className="border-b border-[#DDD6FE] bg-[#F5F3FF]/60 px-5 py-4">
-              <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#6D28D9]">
-                <KeyRound size={16} /> Habilitar Nuevo Acceso Temporal
-              </h2>
-              <p className="text-xs text-slate-600">
-                El permiso expira automáticamente al cumplirse el plazo configurado y queda registrado en auditoría.
-              </p>
-            </div>
-            <form onSubmit={handleCreateGrant} className="flex flex-col gap-4 p-5">
-              <div className="flex flex-wrap gap-2">
+          <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="text-[15px] font-semibold text-slate-900">
+              Habilitar ventana temporal sobre una Descripción de Cargo
+            </h2>
+            <p className="mt-0.5 text-[12.5px] text-slate-500">
+              Al otorgar el permiso, el gerente o colaborador recibe una notificación interna inmediata con enlace directo al documento.
+            </p>
+
+            <form onSubmit={handleCreateGrant} className="mt-4 flex flex-col gap-4">
+              <div className="inline-flex w-fit rounded-lg bg-slate-100 p-1" role="tablist">
                 <button
                   type="button"
-                  className={`inline-flex h-8.5 items-center rounded-lg px-3.5 text-xs font-semibold transition ${
-                    grantType === 'gerente_dc_edit'
-                      ? 'bg-[#6D28D9] text-white'
-                      : 'border border-[#DDD6FE] bg-[#F5F3FF]/50 text-[#6D28D9] hover:bg-[#EDE9FE]'
-                  }`}
                   onClick={() => {
                     setGrantType('gerente_dc_edit');
                     setSelectedTargetEmail('');
                   }}
+                  className={`h-8 rounded-md px-3 text-xs font-medium transition-colors ${
+                    grantType === 'gerente_dc_edit'
+                      ? 'bg-white text-[#1E3A8A] shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  Permiso Edición/Validación DC (Gerente de Área)
+                  Validación / Edición DC (Gerente)
                 </button>
                 <button
                   type="button"
-                  className={`inline-flex h-8.5 items-center rounded-lg px-3.5 text-xs font-semibold transition ${
-                    grantType === 'colaborador_dc_sign'
-                      ? 'bg-[#6D28D9] text-white'
-                      : 'border border-[#DDD6FE] bg-[#F5F3FF]/50 text-[#6D28D9] hover:bg-[#EDE9FE]'
-                  }`}
                   onClick={() => {
                     setGrantType('colaborador_dc_sign');
                     setSelectedTargetEmail('');
                   }}
+                  className={`h-8 rounded-md px-3 text-xs font-medium transition-colors ${
+                    grantType === 'colaborador_dc_sign'
+                      ? 'bg-white text-[#1E3A8A] shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
                 >
-                  Acceso Temporal de Firma DC (Colaborador)
+                  Firma Digital DC (Colaborador)
                 </button>
               </div>
 
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-[1.2fr_1.2fr_180px]">
                 <div>
-                  <label className="text-xs font-semibold text-slate-800">
+                  <label className="text-[13px] font-medium text-slate-800">
                     {grantType === 'gerente_dc_edit' ? 'Gerente de Área' : 'Colaborador'}
                   </label>
                   <select
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
+                    className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
                     value={selectedTargetEmail}
                     onChange={(e) => {
                       setSelectedTargetEmail(e.target.value);
@@ -926,166 +864,525 @@ export default function TempAccessModule({
                     ))}
                   </select>
                 </div>
+
                 <div>
-                  <label className="text-xs font-semibold text-slate-800">Descripción de Cargo (DC)</label>
+                  <label className="text-[13px] font-medium text-slate-800">Descripción de Cargo</label>
                   <select
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
+                    className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
                     value={selectedDcId}
                     onChange={(e) => setSelectedDcId(e.target.value)}
                     required
                   >
-                    {state.jobDescriptions.map((dc) => (
-                      <option key={dc.id} value={dc.id}>
-                        {dc.sgiCode} — {dc.title} ({dc.version})
-                      </option>
-                    ))}
+                    {state.jobDescriptions.length === 0 ? (
+                      <option value="">Sin DC creadas todavía</option>
+                    ) : (
+                      state.jobDescriptions.map((dc) => (
+                        <option key={dc.id} value={dc.id}>
+                          {dc.sgiCode} · {dc.title} ({dc.version})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
+
                 <div>
-                  <label className="text-xs font-semibold text-slate-800">Duración / Vigencia</label>
+                  <label className="text-[13px] font-medium text-slate-800">Duración</label>
                   <select
-                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
+                    className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
                     value={durationHours}
                     onChange={(e) => setDurationHours(Number(e.target.value))}
                   >
                     <option value={12}>12 horas</option>
-                    <option value={24}>24 horas (1 día)</option>
-                    <option value={48}>48 horas (2 días)</option>
-                    <option value={72}>72 horas (3 días)</option>
-                    <option value={168}>7 días calendario</option>
+                    <option value={24}>24 horas</option>
+                    <option value={48}>48 horas</option>
+                    <option value={72}>72 horas</option>
+                    <option value={168}>7 días</option>
                   </select>
                 </div>
               </div>
 
               <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-[260px] flex-1">
-                  <label className="text-xs font-semibold text-slate-800">Motivo / Instrucción para el usuario</label>
+                  <label className="text-[13px] font-medium text-slate-800">Instrucción para el usuario</label>
                   <input
-                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#6D28D9] focus:outline-none"
-                    placeholder="Ej. Validar actualizaciones técnicas de laboratorio antes de emitir versión vigente"
+                    className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                    placeholder="Ej. Validar actualizaciones técnicas antes de emitir versión vigente"
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                   />
                 </div>
                 <button
                   type="submit"
-                  className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-[#6D28D9] px-4 text-sm font-semibold text-white transition hover:bg-[#5B21B6]"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-4 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#172554]"
                 >
-                  <Plus size={15} /> Otorgar Acceso Temporal
+                  <Plus size={15} /> Otorgar acceso y notificar
                 </button>
               </div>
             </form>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DBEAFE] bg-[#EFF6FF]/60 px-5 py-4">
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
               <div>
-                <h2 className="text-[15px] font-semibold text-[#1E3A8A]">Monitoreo de Ventanas de Acceso</h2>
-                <p className="text-xs text-slate-600">Control en tiempo real de permisos activos, vencidos y revocados</p>
+                <h2 className="text-[15px] font-semibold text-slate-900">Ventanas de acceso registradas</h2>
+                <p className="text-[12.5px] text-slate-500">{activeGrantsCount} permiso(s) activos</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <div className="relative">
-                  <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={grantSearch}
-                    onChange={(e) => setGrantSearch(e.target.value)}
-                    placeholder="Filtrar destinatario o token..."
-                    className="h-8.5 w-48 rounded-lg border border-slate-300 bg-white pr-3 pl-8 text-xs focus:border-[#1D4ED8] focus:outline-none"
-                  />
-                </div>
+                <input
+                  type="text"
+                  value={grantSearch}
+                  onChange={(e) => setGrantSearch(e.target.value)}
+                  placeholder="Filtrar destinatario o token..."
+                  className="h-9 w-48 rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 text-[13px] focus:border-[#1E3A8A] focus:bg-white focus:outline-none"
+                />
                 <select
                   value={grantStatusFilter}
                   onChange={(e) => setGrantStatusFilter(e.target.value as 'all' | 'active' | 'inactive')}
-                  className="h-8.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700"
+                  className="h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-[13px] text-slate-700"
                 >
                   <option value="all">Todos</option>
                   <option value="active">Activos</option>
                   <option value="inactive">Vencidos / Revocados</option>
                 </select>
-                <span className="tabular-nums inline-flex items-center gap-1.5 rounded-full border border-[#D1FAE5] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-semibold text-[#047857]">
-                  <ShieldCheck size={12} /> {activeGrantsCount} activos
-                </span>
               </div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-[13.5px]">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-[#F8FAFC] text-left text-[11.5px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="px-4 py-3">Tipo y Destinatario</th>
-                    <th className="px-4 py-3">Descripción de Cargo</th>
-                    <th className="px-4 py-3">Token / Vigencia</th>
-                    <th className="px-4 py-3">Estado</th>
-                    <th className="px-4 py-3">Acciones</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filteredGrants.map((grant) => {
-                    const active = isGrantActive(grant);
-                    const statusLabel = !grant.active ? 'Revocado' : active ? 'Activo' : 'Acceso vencido';
-                    return (
-                      <tr key={grant.id} className="transition hover:bg-[#F5F3FF]/35">
-                        <td className="px-4 py-3.5">
-                          <div className="font-semibold text-slate-900">{grant.targetName}</div>
-                          <div className="text-xs text-slate-500">
-                            {grant.targetEmail} ·{' '}
-                            <strong className="text-[#6D28D9]">
-                              {grant.type === 'gerente_dc_edit' ? 'Edición Gerente' : 'Firma Colaborador'}
-                            </strong>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="text-[13px] font-medium text-slate-800">{grant.dcTitle}</div>
-                          <div className="text-xs text-slate-500">{grant.reason}</div>
-                        </td>
-                        <td className="tabular-nums px-4 py-3.5 text-xs">
-                          <div className="font-semibold text-[#1E3A8A]">{grant.accessToken}</div>
-                          <div className="text-slate-600">Expira: {new Date(grant.expiresAt).toLocaleString('es-VE')}</div>
-                          {active && (
-                            <div className="mt-0.5 inline-flex items-center gap-1 font-semibold text-[#047857]">
-                              <Clock size={11} /> {formatRemainingTime(grant.expiresAt)}
+
+            {filteredGrants.length === 0 ? (
+              <div className="p-8 text-center text-[13.5px] text-slate-500">
+                No hay ventanas de acceso temporal registradas.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-[13.5px]">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-[#F8FAFC] text-left text-[12.5px] font-medium text-slate-600">
+                      <th className="px-5 py-3">Destinatario</th>
+                      <th className="px-4 py-3">Descripción de Cargo</th>
+                      <th className="px-4 py-3">Token y vigencia</th>
+                      <th className="px-4 py-3">Estado</th>
+                      <th className="px-5 py-3 text-right">Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredGrants.map((grant) => {
+                      const active = isGrantActive(grant);
+                      const statusLabel = !grant.active ? 'Revocado' : active ? 'Activo' : 'Acceso vencido';
+                      return (
+                        <tr key={grant.id} className="hover:bg-slate-50/70">
+                          <td className="px-5 py-3.5">
+                            <div className="font-semibold text-slate-900">{grant.targetName}</div>
+                            <div className="text-xs text-slate-500">
+                              {grant.targetEmail} · {grant.type === 'gerente_dc_edit' ? 'Edición Gerente' : 'Firma Colaborador'}
                             </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <StatusBadge status={statusLabel} />
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="flex flex-wrap gap-1.5">
-                            <button
-                              type="button"
-                              className="inline-flex h-8 items-center rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-2.5 text-[#6D28D9] transition hover:bg-[#EDE9FE]"
-                              onClick={() => copyTokenInfo(grant)}
-                              title="Copiar token"
-                            >
-                              {copiedId === grant.id ? <Check size={13} className="text-[#059669]" /> : <Copy size={13} />}
-                            </button>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="font-medium text-slate-800">{grant.dcTitle}</div>
+                            <div className="text-xs text-slate-500">{grant.reason}</div>
+                          </td>
+                          <td className="tabular-nums px-4 py-3.5 text-xs">
+                            <div className="font-semibold text-slate-900">{grant.accessToken}</div>
+                            <div className="text-slate-500">
+                              Expira: {new Date(grant.expiresAt).toLocaleString('es-VE')}
+                            </div>
                             {active && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF] px-2.5 text-xs font-semibold text-[#1D4ED8] transition hover:bg-[#DBEAFE]"
-                                  onClick={() => onExtendAccess(grant.id, 48)}
-                                >
-                                  <RefreshCw size={12} /> +48h
-                                </button>
-                                <button
-                                  type="button"
-                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-xs font-semibold text-[#B91C1C] transition hover:bg-[#FEE2E2]/60"
-                                  onClick={() => onRevokeAccess(grant.id)}
-                                >
-                                  <XCircle size={12} /> Revocar
-                                </button>
-                              </>
+                              <div className="mt-0.5 inline-flex items-center gap-1 font-medium text-[#047857]">
+                                <Clock size={11} /> {formatRemainingTime(grant.expiresAt)}
+                              </div>
                             )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <StatusBadge status={statusLabel} />
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="inline-flex gap-1.5">
+                              <button
+                                type="button"
+                                className="inline-flex h-8 items-center rounded-lg border border-slate-200 bg-white px-2.5 text-slate-600 hover:bg-slate-50"
+                                onClick={() => copyTokenInfo(grant)}
+                                title="Copiar datos"
+                              >
+                                {copiedId === grant.id ? <Check size={13} className="text-[#047857]" /> : <Copy size={13} />}
+                              </button>
+                              {active && (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                    onClick={() => onExtendAccess(grant.id, 48)}
+                                  >
+                                    <RefreshCw size={12} /> +48h
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
+                                    onClick={() => onRevokeAccess(grant.id)}
+                                  >
+                                    <XCircle size={12} /> Revocar
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: Registrar Nuevo Usuario y Asignar Rol (Interno conectado a Nómina vs Externo) */}
+      {createModalOpen && (
+        <div
+          className="ls-modal-backdrop fixed inset-0 z-70 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-user-modal-title"
+          onClick={() => setCreateModalOpen(false)}
+        >
+          <div
+            className="ls-modal ls-modal-panel flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-[#F8FAFD] px-6 py-4">
+              <div>
+                <h2 id="create-user-modal-title" className="text-[17px] font-bold text-slate-900">
+                  Registrar Nuevo Usuario y Asignar Rol
+                </h2>
+                <p className="mt-0.5 text-[13px] text-slate-600">
+                  Cree la cuenta en Firebase Auth sin cerrar su sesión actual.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCreateModalOpen(false)}
+                className="ls-btn rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+                aria-label="Cerrar modal"
+              >
+                <X size={18} />
+              </button>
             </div>
+
+            <form onSubmit={handleSubmitNewUser} className="ls-light-scroll flex flex-1 flex-col gap-4 overflow-y-auto px-6 py-5">
+              {/* Selector de tipo de usuario: Interno vs Externo */}
+              <div>
+                <label className="text-[13px] font-medium text-slate-800">Tipo de usuario</label>
+                <div className="mt-1.5 grid grid-cols-2 rounded-lg bg-slate-100 p-1" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={userType === 'interno'}
+                    onClick={() => handleUserTypeSwitch('interno')}
+                    className={`h-9 rounded-md text-[13px] font-semibold transition-colors ${
+                      userType === 'interno'
+                        ? 'bg-white text-[#1E3A8A] shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Usuario Interno (Nómina)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={userType === 'externo'}
+                    onClick={() => handleUserTypeSwitch('externo')}
+                    className={`h-9 rounded-md text-[13px] font-semibold transition-colors ${
+                      userType === 'externo'
+                        ? 'bg-white text-[#1E3A8A] shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Usuario Externo (Ej. Auditor)
+                  </button>
+                </div>
+              </div>
+
+              {createError && (
+                <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-[#FEF2F2] px-3.5 py-2.5 text-[13px] text-[#B91C1C]">
+                  <ShieldAlert size={15} className="mt-0.5 shrink-0" />
+                  <span>{createError}</span>
+                </div>
+              )}
+
+              {/* Autocomplete conectado en tiempo real a Nómina (Usuario Interno) */}
+              {userType === 'interno' && (
+                <div className="relative rounded-lg border border-slate-200 bg-[#F8FAFC] p-3.5">
+                  <label className="text-[13px] font-semibold text-slate-800">
+                    Buscar colaborador en la nómina cargada ({state.employees.length} personas)
+                  </label>
+                  <div className="relative mt-1.5">
+                    <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="text"
+                      value={payrollQuery}
+                      onFocus={() => setPayrollDropdownOpen(true)}
+                      onChange={(e) => {
+                        setPayrollQuery(e.target.value);
+                        setPayrollDropdownOpen(true);
+                      }}
+                      placeholder={
+                        state.employees.length > 0
+                          ? 'Escriba nombre, CI, cargo o correo para autocompletar...'
+                          : 'Aún no hay nómina cargada (puede completar los campos manualmente)'
+                      }
+                      className="h-9.5 w-full rounded-lg border border-slate-300 bg-white pr-8 pl-8 text-[13.5px] focus:border-[#1E3A8A] focus:outline-none"
+                    />
+                    {payrollQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPayrollQuery('');
+                          setNewEmployeeId('');
+                          setNewPositionId('');
+                        }}
+                        className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+
+                  {payrollDropdownOpen && state.employees.length > 0 && (
+                    <div className="mt-1.5 max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-md divide-y divide-slate-100">
+                      {payrollMatches.length === 0 ? (
+                        <div className="p-3 text-xs text-slate-500">Sin coincidencias en la nómina.</div>
+                      ) : (
+                        payrollMatches.map((emp) => {
+                          const pos = state.positions.find((p) => p.id === emp.positionId);
+                          const ger = state.gerencias.find((g) => g.id === emp.gerenciaId);
+                          return (
+                            <button
+                              key={emp.id}
+                              type="button"
+                              onClick={() => selectPayrollEmployee(emp)}
+                              className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[#EFF6FF]/60"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate text-[13px] font-semibold text-slate-900">
+                                  {emp.fullName}
+                                </div>
+                                <div className="truncate text-xs text-slate-500">
+                                  {pos?.title ?? emp.positionTitle ?? 'Cargo asignado'} · {ger?.sigla ?? ''} · {emp.email}
+                                </div>
+                              </div>
+                              <span className="shrink-0 text-xs font-medium text-[#1D4ED8]">Seleccionar</span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Datos generales */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="text-[13px] font-medium text-slate-800">Nombre completo *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder="Nombre y apellido"
+                    className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[13px] font-medium text-slate-800">Correo electrónico *</label>
+                  <input
+                    type="email"
+                    required
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                    placeholder={userType === 'externo' ? 'auditor@firma-externa.com' : 'usuario@lasante.com.ve'}
+                    className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-[13px] font-medium text-slate-800">Rol asignado *</label>
+                  <select
+                    value={newRole}
+                    onChange={(e) => setNewRole(e.target.value as RoleId)}
+                    className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                  >
+                    {ROLE_OPTIONS.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_META[r].shortLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {userType === 'externo' ? (
+                  <div>
+                    <label className="text-[13px] font-medium text-slate-800">Empresa / Entidad externa *</label>
+                    <div className="relative mt-1">
+                      <Building2 size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        required
+                        value={externalOrg}
+                        onChange={(e) => setExternalOrg(e.target.value)}
+                        placeholder="Ej. FONDONORMA / ISO Consultores"
+                        className="h-10 w-full rounded-lg border border-slate-300 bg-white pr-3 pl-8 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="text-[13px] font-medium text-slate-800">Cargo / Título</label>
+                    <input
+                      type="text"
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      placeholder="Se autocompleta desde la nómina"
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                {userType === 'interno' && (newRole === ROLES.GERENTE_AREA || newRole === ROLES.COLABORADOR) && (
+                  <div>
+                    <label className="text-[13px] font-medium text-slate-800">Gerencia asignada</label>
+                    <select
+                      value={newGerenciaId}
+                      onChange={(e) => setNewGerenciaId(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                    >
+                      <option value="">Sin gerencia específica</option>
+                      {state.gerencias.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.sigla} · {g.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {userType === 'interno' && (
+                  <div>
+                    <label className="text-[13px] font-medium text-slate-800">Sede</label>
+                    <input
+                      type="text"
+                      value={newSede}
+                      onChange={(e) => setNewSede(e.target.value)}
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                    />
+                  </div>
+                )}
+
+                <div className={userType === 'externo' ? 'sm:col-span-2' : ''}>
+                  <div className="flex items-center justify-between">
+                    <label className="text-[13px] font-medium text-slate-800">Contraseña inicial *</label>
+                    <button
+                      type="button"
+                      onClick={() => setNewPassword(generateTempPassword())}
+                      className="text-xs font-medium text-[#1D4ED8] hover:underline"
+                    >
+                      Generar aleatoria
+                    </button>
+                  </div>
+                  <div className="relative mt-1">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="h-10 w-full rounded-lg border border-slate-300 bg-white pr-9 pl-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                      aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    >
+                      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Vigencia de acceso obligatoria para Auditores y Usuarios Externos */}
+              {requiresExpiry && (
+                <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-4">
+                  <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-900">
+                    <Calendar size={14} className="text-[#1E3A8A]" />
+                    Vigencia de acceso temporal * (máx. 1 mes para externos)
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Al cumplirse esta fecha, la plataforma bloqueará automáticamente el acceso con el aviso de período finalizado.
+                  </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {[
+                      { label: '7 días', days: 7 },
+                      { label: '15 días', days: 15 },
+                      { label: '30 días (1 mes)', days: 30 },
+                    ].map((preset) => {
+                      const presetDate = addDaysIsoDate(preset.days);
+                      const isSelected = accessExpiryDate === presetDate;
+                      return (
+                        <button
+                          key={preset.days}
+                          type="button"
+                          onClick={() => setAccessExpiryDate(presetDate)}
+                          className={`h-8 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                            isSelected
+                              ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                    <input
+                      type="date"
+                      required
+                      min={todayDate}
+                      max={userType === 'externo' ? maxExternalDate : undefined}
+                      value={accessExpiryDate}
+                      onChange={(e) => setAccessExpiryDate(e.target.value)}
+                      className="tabular-nums h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#1E3A8A] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={sendResetOnCreate}
+                  onChange={(e) => setSendResetOnCreate(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300"
+                />
+                Enviar correo automático para que el usuario establezca su contraseña personal
+              </label>
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(false)}
+                  className="inline-flex h-9.5 items-center rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingUser}
+                  className="inline-flex h-9.5 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#172554] disabled:opacity-50"
+                >
+                  <UserPlus size={14} />
+                  {creatingUser ? 'Creando cuenta...' : 'Crear cuenta y asignar rol'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
