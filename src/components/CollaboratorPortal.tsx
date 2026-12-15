@@ -21,16 +21,20 @@ export default function CollaboratorPortal({
 
   const activeGrant = getActiveCollaboratorGrant(state.temporaryAccess, user.email);
   const employee = state.employees.find(
-    (e) => e.email.toLowerCase() === user.email.toLowerCase()
+    (e) =>
+      (user.employeeId && e.id === user.employeeId) ||
+      e.email.toLowerCase() === user.email.toLowerCase()
   );
   const assignedDC = activeGrant
     ? state.jobDescriptions.find((d) => d.id === activeGrant.dcId)
     : employee
-    ? state.jobDescriptions.find((d) => d.positionId === employee.positionId)
-    : undefined;
+      ? state.jobDescriptions.find((d) => d.positionId === employee.positionId)
+      : user.positionId
+        ? state.jobDescriptions.find((d) => d.positionId === user.positionId)
+        : undefined;
 
   const existingSignature = assignedDC?.collaboratorSignatures.find(
-    (s) => s.email.toLowerCase() === user.email.toLowerCase() || s.employeeId === employee?.id
+    (s) => s.email.toLowerCase() === user.email.toLowerCase() || (employee && s.employeeId === employee.id)
   );
 
   if (!activeGrant || !assignedDC) {

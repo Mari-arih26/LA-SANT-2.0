@@ -29,6 +29,7 @@ import {
   restoreSavedSession,
   logoutSession,
   persistDocument,
+  persistDocumentsBatch,
   updateFirestoreDoc,
   deleteFirestoreDoc,
   appendAuditLogToCloud,
@@ -793,18 +794,28 @@ export default function App() {
       );
       const allDCs = [...updatedExistingDCs, ...reconciliation.newDCsToCreate];
 
-      // Persistir en Cloud Firestore
-      for (const g of allGerencias) void persistDocument('gerencias', g.id, g);
-      for (const p of reconciliation.newPositionsToCreate) void persistDocument('positions', p.id, p);
+      // Persistir en lote atómico en Cloud Firestore (garantiza que todos los colaboradores y cargos se guarden)
+      const batchItems: Array<{
+        collectionName: Exclude<keyof AppState, 'activeAudit'> | 'users';
+        docId: string;
+        data: object;
+      }> = [];
+      for (const g of allGerencias) batchItems.push({ collectionName: 'gerencias', docId: g.id, data: g });
+      for (const p of reconciliation.newPositionsToCreate) {
+        batchItems.push({ collectionName: 'positions', docId: p.id, data: p });
+      }
       for (const e of [...reconciliation.updatedEmployees, ...reconciliation.newHires]) {
-        void persistDocument('employees', e.id, e);
+        batchItems.push({ collectionName: 'employees', docId: e.id, data: e });
       }
       for (const d of allDCs) {
         if (filledDcIds.has(d.id) || reconciliation.newDCsToCreate.some((n) => n.id === d.id)) {
-          void persistDocument('jobDescriptions', d.id, d);
+          batchItems.push({ collectionName: 'jobDescriptions', docId: d.id, data: d });
         }
       }
-      for (const h of newOrgArchives) void persistDocument('orgChartHistory', h.id, h);
+      for (const h of newOrgArchives) {
+        batchItems.push({ collectionName: 'orgChartHistory', docId: h.id, data: h });
+      }
+      void persistDocumentsBatch(batchItems);
 
       return {
         ...prev,

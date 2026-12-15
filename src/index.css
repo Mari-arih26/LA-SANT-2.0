@@ -145,7 +145,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
@@ -156,7 +156,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -167,7 +167,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -187,7 +187,7 @@
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: none;
   }
 }
 
@@ -198,7 +198,7 @@
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
   }
 }
 
@@ -219,38 +219,38 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .ls-enter-up {
-    animation: lsFadeSlideUp 240ms var(--ease-clinical) both;
+    animation: lsFadeSlideUp 240ms var(--ease-clinical) backwards;
   }
   .ls-enter-gentle {
-    animation: lsFadeSlideUp 300ms var(--ease-clinical) both;
+    animation: lsFadeSlideUp 300ms var(--ease-clinical) backwards;
   }
   .ls-stagger-1 {
-    animation: lsFadeSlideUp 250ms var(--ease-clinical) 0ms both;
+    animation: lsFadeSlideUp 250ms var(--ease-clinical) 0ms backwards;
   }
   .ls-stagger-2 {
-    animation: lsFadeSlideUp 250ms var(--ease-clinical) 50ms both;
+    animation: lsFadeSlideUp 250ms var(--ease-clinical) 50ms backwards;
   }
   .ls-stagger-3 {
-    animation: lsFadeSlideUp 250ms var(--ease-clinical) 100ms both;
+    animation: lsFadeSlideUp 250ms var(--ease-clinical) 100ms backwards;
   }
   .ls-stagger-4 {
-    animation: lsFadeSlideUp 250ms var(--ease-clinical) 150ms both;
+    animation: lsFadeSlideUp 250ms var(--ease-clinical) 150ms backwards;
   }
   .ls-popover-in {
-    animation: lsFadeSlideDown 170ms var(--ease-clinical) both;
+    animation: lsFadeSlideDown 170ms var(--ease-clinical) backwards;
     transform-origin: top right;
   }
   .ls-modal-backdrop {
-    animation: lsBackdropIn 180ms ease-out both;
+    animation: lsBackdropIn 180ms ease-out backwards;
   }
   .ls-modal-panel {
-    animation: lsModalIn 220ms var(--ease-clinical) both;
+    animation: lsModalIn 220ms var(--ease-clinical) backwards;
   }
   .ls-drawer-in {
-    animation: lsDrawerLeft 220ms var(--ease-clinical) both;
+    animation: lsDrawerLeft 220ms var(--ease-clinical) backwards;
   }
   .ls-toast-in {
-    animation: lsToastSlide 220ms var(--ease-clinical) both;
+    animation: lsToastSlide 220ms var(--ease-clinical) backwards;
   }
   .ls-spin {
     animation: lsSpin 0.85s linear infinite;
