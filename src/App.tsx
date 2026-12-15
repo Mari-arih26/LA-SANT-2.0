@@ -260,7 +260,7 @@ export default function App() {
       }
     );
     return () => unsub();
-  }, [user?.uid, user?.role, user?.gerenciaId, user?.positionId, user?.employeeId]);
+  }, [user?.uid, user?.role, user?.gerenciaId, user?.positionId, user?.employeeId, user?.assignedDcId]);
 
   // Verificación periódica de expiración para usuarios con vigencia temporal (ej. Auditores)
   useEffect(() => {
@@ -481,18 +481,17 @@ export default function App() {
       actionLabel: 'Aprobar Organigrama validado',
     });
 
+    const orgPatch = {
+      managerValidation: validationObj,
+      lastUpdated: sigPayload.signedAt,
+      status: 'Revisado por Gerente (Listo para aprobar GH)',
+    };
+    void updateFirestoreDoc('gerencias', gerenciaId, orgPatch);
+
     updateState((prev) => {
       const nextGerencias = prev.gerencias.map((g) =>
-        g.id === gerenciaId
-          ? {
-              ...g,
-              managerValidation: validationObj,
-              lastUpdated: sigPayload.signedAt,
-              status: 'Revisado por Gerente (Listo para aprobar GH)',
-            }
-          : g
+        g.id === gerenciaId ? { ...g, ...orgPatch } : g
       );
-      void persistDocument('gerencias', gerenciaId, nextGerencias.find((g) => g.id === gerenciaId));
       return {
         ...prev,
         gerencias: nextGerencias,
@@ -517,41 +516,69 @@ export default function App() {
       return;
     }
 
+    const nowMs = Date.now();
+    const durationHours = 72;
+    const expiresAtMs = nowMs + durationHours * 3600 * 1000;
+    const expiresAtIso = new Date(expiresAtMs).toISOString();
+
+    const createdGrants: TemporaryAccessGrant[] = recipients.map((r, idx) => {
+      const grant: TemporaryAccessGrant = {
+        id: `grant-${nowMs + idx}-${Math.floor(Math.random() * 999)}`,
+        type: 'gerente_org_sign',
+        targetUid: r.uid ?? null,
+        targetEmail: r.email,
+        targetName: r.name,
+        targetRole: ROLES.GERENTE_AREA,
+        gerenciaId: ger.id,
+        dcId: ger.id,
+        dcTitle: `Organigrama ${ger.fullCode} · ${ger.name}`,
+        gerenciaName: ger.name,
+        grantedBy: user.displayName,
+        grantedAt: new Date(nowMs).toISOString(),
+        expiresAt: expiresAtIso,
+        active: true,
+        reason: 'Permiso 1: Validación y firma digital del Organigrama de su gerencia.',
+        accessToken: `LS-ORG-${Math.floor(1000 + Math.random() * 8999)}`,
+      };
+      void persistDocument('temporaryAccess', grant.id, grant);
+      return grant;
+    });
+
     const alerts = dispatchBidirectionalAlerts({
       recipients,
       category: 'validacion_org',
-      title: `Validación solicitada · Organigrama ${ger.fullCode}`,
-      body: `${user.displayName} te habilitó la revisión del organigrama de ${ger.name} (${ger.fullCode}). Ingresa para revisar la estructura y estampar tu firma de aprobación.`,
+      title: `Permiso 1 habilitado · Firma de Organigrama ${ger.fullCode}`,
+      body: `${user.displayName} te habilitó el permiso temporal (${durationHours}h) para revisar y añadir tu firma digital de validación en el organigrama de ${ger.name} (${ger.fullCode}).`,
       route: 'organigrama',
       targetId: ger.id,
-      actionLabel: 'Abrir Organigrama para validar',
+      actionLabel: 'Abrir Organigrama para validar y firmar',
     });
 
     const auditEntry = logAudit(
-      'ORGANIGRAMA_SOLICITUD_VALIDACION',
+      'ORGANIGRAMA_PERMISO_FIRMA_HABILITADO',
       'Organigrama',
       ger.fullCode,
-      `Solicitó validación gerencial de ${ger.fullCode} a ${recipients.map((r) => r.email).join(', ')}.`
+      `Habilitó Permiso 1 (Validación y Firma de Organigrama ${ger.fullCode}) a ${recipients.map((r) => r.email).join(', ')}.`
     );
 
-    updateState((prev) => {
-      const nextGerencias = prev.gerencias.map((g) =>
-        g.id === gerenciaId
-          ? { ...g, status: 'Pendiente validación gerencial', lastUpdated: new Date().toISOString() }
-          : g
-      );
-      void persistDocument('gerencias', gerenciaId, nextGerencias.find((g) => g.id === gerenciaId));
-      return {
-        ...prev,
-        gerencias: nextGerencias,
-        notifications: [...alerts.notifications, ...prev.notifications],
-        messages: [...prev.messages, ...alerts.messages],
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    const orgPatch = {
+      status: 'Pendiente validación gerencial',
+      lastUpdated: new Date(nowMs).toISOString(),
+      managerSignAllowedUntilMs: expiresAtMs,
+    };
+    void updateFirestoreDoc('gerencias', gerenciaId, orgPatch);
+
+    updateState((prev) => ({
+      ...prev,
+      gerencias: prev.gerencias.map((g) => (g.id === gerenciaId ? { ...g, ...orgPatch } : g)),
+      temporaryAccess: [...createdGrants, ...prev.temporaryAccess],
+      notifications: [...alerts.notifications, ...prev.notifications],
+      messages: [...prev.messages, ...alerts.messages],
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
 
     showToast(
-      `Solicitud de validación enviada en tiempo real a ${recipients.map((r) => `${r.name} (${r.email})`).join(', ')}.`
+      `Permiso 1 de firma de Organigrama habilitado y notificado a ${recipients.map((r) => `${r.name} (${r.email})`).join(', ')}.`
     );
   };
 
@@ -639,6 +666,8 @@ export default function App() {
         };
       });
       void persistDocument('positions', id, newPos);
+      const updatedGer = nextGerencias.find((g) => g.id === newPos.gerenciaId);
+      if (updatedGer) void persistDocument('gerencias', updatedGer.id, updatedGer);
       return {
         ...prev,
         positions: [...prev.positions, newPos],
@@ -647,6 +676,85 @@ export default function App() {
       };
     });
     showToast(`Cargo ${newPos.code} registrado en el organigrama. El indicador "DC faltantes" fue actualizado.`);
+  };
+
+  const handleDeletePosition = async (positionId: string, opts?: { deleteLinkedDC?: boolean }) => {
+    if (!user || !state) return;
+    const targetPos = state.positions.find((p) => p.id === positionId);
+    if (!targetPos) return;
+
+    const shouldDeleteDC = opts?.deleteLinkedDC !== false;
+    const linkedDC = targetPos.dcId
+      ? state.jobDescriptions.find((d) => d.id === targetPos.dcId)
+      : state.jobDescriptions.find((d) => d.positionId === positionId);
+    const childPositions = state.positions.filter((p) => p.parentId === positionId);
+    const linkedEmployees = state.employees.filter((e) => e.positionId === positionId);
+    const linkedGrants = linkedDC
+      ? state.temporaryAccess.filter((g) => g.dcId === linkedDC.id && g.active)
+      : [];
+
+    // 1. Re-vincular subordinados directos al padre del cargo eliminado para no romper la jerarquía
+    for (const child of childPositions) {
+      await updateFirestoreDoc('positions', child.id, { parentId: targetPos.parentId ?? null });
+    }
+
+    // 2. Eliminar el cargo en Firestore
+    await deleteFirestoreDoc('positions', positionId);
+
+    // 3. Eliminar o desvincular la DC asociada y revocar permisos temporales huérfanos
+    if (linkedDC && shouldDeleteDC) {
+      await deleteFirestoreDoc('jobDescriptions', linkedDC.id);
+      for (const g of linkedGrants) {
+        await updateFirestoreDoc('temporaryAccess', g.id, { active: false });
+      }
+    } else if (linkedDC && !shouldDeleteDC && user.role === ROLES.ADMIN_PLANIFICACION) {
+      await updateFirestoreDoc('jobDescriptions', linkedDC.id, { positionId: '' });
+    }
+
+    // 4. Desvincular empleados asociados sin borrar sus fichas (solo si el usuario tiene permiso sobre employees)
+    if (user.role === ROLES.ADMIN_PLANIFICACION) {
+      for (const emp of linkedEmployees) {
+        await updateFirestoreDoc('employees', emp.id, {
+          positionId: '',
+          positionCode: '',
+          positionTitle: '',
+        });
+      }
+    }
+
+    const auditEntry = logAudit(
+      'CARGO_ELIMINADO',
+      'Organigrama',
+      targetPos.code,
+      `Eliminó el cargo "${targetPos.title}" (${targetPos.code})${
+        linkedDC && shouldDeleteDC ? ` junto con su DC ${linkedDC.sgiCode}` : ''
+      }. Subordinados reasignados: ${childPositions.length}.`
+    );
+
+    updateState((prev) => ({
+      ...prev,
+      positions: prev.positions
+        .filter((p) => p.id !== positionId)
+        .map((p) => (p.parentId === positionId ? { ...p, parentId: targetPos.parentId ?? null } : p)),
+      jobDescriptions:
+        linkedDC && shouldDeleteDC
+          ? prev.jobDescriptions.filter((d) => d.id !== linkedDC.id)
+          : linkedDC
+            ? prev.jobDescriptions.map((d) => (d.id === linkedDC.id ? { ...d, positionId: '' } : d))
+            : prev.jobDescriptions,
+      employees: prev.employees.map((e) =>
+        e.positionId === positionId ? { ...e, positionId: '', positionCode: '', positionTitle: '' } : e
+      ),
+      temporaryAccess:
+        linkedDC && shouldDeleteDC
+          ? prev.temporaryAccess.map((g) => (g.dcId === linkedDC.id ? { ...g, active: false } : g))
+          : prev.temporaryAccess,
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
+
+    showToast(
+      `Cargo ${targetPos.code} (${targetPos.title}) eliminado del organigrama y métricas actualizadas.`
+    );
   };
 
   const handleUpdateSalary = (positionId: string, salaryOffer: SalaryOffer) => {
@@ -724,6 +832,7 @@ export default function App() {
 
     updateState((prev) => {
       void persistDocument('jobDescriptions', newDcId, newDC);
+      void updateFirestoreDoc('positions', pos.id, { dcId: newDcId });
       return {
         ...prev,
         jobDescriptions: [newDC, ...prev.jobDescriptions],
@@ -734,6 +843,52 @@ export default function App() {
     setSelectedDcToOpen(newDcId);
     setActiveRoute('descripciones');
     showToast(`Borrador oficial ${newDC.sgiCode} creado. Puede redactarlo con el Asistente de IA P-G-GH-015.`);
+  };
+
+  const handleDeleteDC = async (dcId: string) => {
+    if (!state) return;
+    const targetDC = state.jobDescriptions.find((d) => d.id === dcId);
+    if (!targetDC) return;
+
+    const affectedPositions = state.positions.filter(
+      (p) => p.dcId === dcId || p.id === targetDC.positionId
+    );
+    const affectedGrants = state.temporaryAccess.filter((g) => g.dcId === dcId && g.active);
+
+    await deleteFirestoreDoc('jobDescriptions', dcId);
+    for (const p of affectedPositions) {
+      await updateFirestoreDoc('positions', p.id, { dcId: null });
+    }
+    for (const g of affectedGrants) {
+      await updateFirestoreDoc('temporaryAccess', g.id, { active: false });
+    }
+
+    const auditEntry = logAudit(
+      'DC_ELIMINADA',
+      'Descripción de Cargo',
+      targetDC.sgiCode,
+      `Eliminó la Descripción de Cargo "${targetDC.title}" (${targetDC.sgiCode} · ${targetDC.version}).${
+        affectedPositions.length > 0 ? ' Cargo devuelto a estatus "DC faltante por crear".' : ''
+      }`
+    );
+
+    updateState((prev) => ({
+      ...prev,
+      jobDescriptions: prev.jobDescriptions.filter((d) => d.id !== dcId),
+      positions: prev.positions.map((p) =>
+        p.dcId === dcId || p.id === targetDC.positionId ? { ...p, dcId: null } : p
+      ),
+      temporaryAccess: prev.temporaryAccess.map((g) =>
+        g.dcId === dcId ? { ...g, active: false } : g
+      ),
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
+
+    showToast(
+      `Descripción de Cargo ${targetDC.sgiCode} eliminada.${
+        affectedPositions.length > 0 ? ' El cargo volvió a "DC faltante por crear".' : ''
+      }`
+    );
   };
 
   const handleSaveDC = async (updatedDraft: JobDescription, opts?: { isManagerEdit?: boolean }) => {
@@ -764,18 +919,20 @@ export default function App() {
       }
     }
 
+    const nextStatus = isManagerEdit ? DC_STATUSES.ACTUALIZACION : updatedDraft.status;
     const finalDC: JobDescription = {
       ...updatedDraft,
+      status: nextStatus,
       updatedAt: timestamp,
       managerChangeLogs: [...newManagerDiffs, ...original.managerChangeLogs],
     };
 
     const auditEntry = logAudit(
-      isManagerEdit ? 'DC_MODIFICADA_POR_GERENTE' : 'DC_ACTUALIZADA_ADMIN',
+      isManagerEdit ? 'DC_EDITADA_GERENTE_PASO_A' : 'DC_ACTUALIZADA_ADMIN',
       'Descripción de Cargo',
       finalDC.sgiCode,
       isManagerEdit
-        ? `Gerente modificó ${newManagerDiffs.length} apartado(s) bajo permiso temporal: ${newManagerDiffs.map((c) => c.fieldLabel).join(', ') || 'Sin cambios'}.`
+        ? `Gerente envió edición (Paso A) con ${newManagerDiffs.length} apartado(s) modificados: ${newManagerDiffs.map((c) => c.fieldLabel).join(', ') || 'Sin cambios'}.`
         : `Gestión Humana guardó ${finalDC.sgiCode} (${finalDC.version}) · Estatus: ${finalDC.status}.`
     );
 
@@ -783,32 +940,48 @@ export default function App() {
       ? dispatchBidirectionalAlerts({
           recipients: getRealAdminRecipients(state.users, user.email),
           category: 'validacion_dc',
-          title: `DC actualizada por Gerencia: ${finalDC.sgiCode}`,
-          body: `${user.displayName} guardó cambios en "${finalDC.title}" (${finalDC.sgiCode}) · ${
+          title: `Edición de DC enviada por Gerencia (Paso A): ${finalDC.sgiCode}`,
+          body: `${user.displayName} editó y devolvió "${finalDC.title}" (${finalDC.sgiCode}) a Gestión Humana · ${
             newManagerDiffs.length > 0
               ? `${newManagerDiffs.length} apartado(s) modificados: ${newManagerDiffs.map((c) => c.fieldLabel).join(', ')}.`
-              : 'Revisión guardada y lista para seguimiento.'
-          }`,
+              : 'Sin modificaciones de texto.'
+          } Revise los cambios y habilite el Paso B (Permiso de Firma) al Gerente.`,
           route: 'descripciones',
           targetId: finalDC.id,
-          actionLabel: 'Revisar cambios en DC',
+          actionLabel: 'Revisar edición y habilitar firma (Paso B)',
         })
       : { notifications: [], messages: [] };
 
-    updateState((prev) => {
-      void persistDocument('jobDescriptions', finalDC.id, finalDC);
-      return {
-        ...prev,
-        jobDescriptions: prev.jobDescriptions.map((d) => (d.id === finalDC.id ? finalDC : d)),
-        notifications: [...adminAlerts.notifications, ...prev.notifications],
-        messages: [...prev.messages, ...adminAlerts.messages],
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    if (isManagerEdit) {
+      // Actualización estrictamente acotada a campos de contenido permitidos en firestore.rules (Paso A)
+      await updateFirestoreDoc('jobDescriptions', finalDC.id, {
+        suplente: finalDC.suplente ?? '',
+        sede: finalDC.sede,
+        reportsTo: finalDC.reportsTo,
+        purpose: finalDC.purpose,
+        finalidades: finalDC.finalidades,
+        naturalezaAlcance: finalDC.naturalezaAlcance,
+        relaciones: finalDC.relaciones,
+        perfil: finalDC.perfil,
+        managerChangeLogs: finalDC.managerChangeLogs,
+        status: finalDC.status,
+        updatedAt: finalDC.updatedAt,
+      });
+    } else {
+      await persistDocument('jobDescriptions', finalDC.id, finalDC);
+    }
+
+    updateState((prev) => ({
+      ...prev,
+      jobDescriptions: prev.jobDescriptions.map((d) => (d.id === finalDC.id ? finalDC : d)),
+      notifications: [...adminAlerts.notifications, ...prev.notifications],
+      messages: [...prev.messages, ...adminAlerts.messages],
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
 
     showToast(
       isManagerEdit
-        ? `Cambios guardados y notificados a Gestión Humana (${newManagerDiffs.length} apartado(s) auditados).`
+        ? `Edición enviada a Gestión Humana (${newManagerDiffs.length} apartado(s) registrados). Cuando GH valide, se habilitará tu firma final.`
         : `Descripción de Cargo ${finalDC.sgiCode} guardada exitosamente.`
     );
   };
@@ -821,8 +994,7 @@ export default function App() {
     const dateShort = sigPayload.signedAt.slice(0, 10);
     const hasEmployees = state.employees.some((e) => e.positionId === dc.positionId);
 
-    const updatedDC: JobDescription = {
-      ...dc,
+    const dcSignPatch = {
       validatedAt: dateShort,
       validatedBy: user.displayName,
       status: hasEmployees ? DC_STATUSES.PENDIENTE_FIRMA : DC_STATUSES.VIGENTE,
@@ -835,35 +1007,35 @@ export default function App() {
         verificationHash: sigPayload.hash,
       },
     };
+    const updatedDC: JobDescription = { ...dc, ...dcSignPatch };
 
     const auditEntry = logAudit(
-      'DC_VALIDADA_GERENCIALMENTE',
+      'DC_FIRMADA_GERENTE_PASO_B',
       'Descripción de Cargo',
       dc.sgiCode,
-      `${user.displayName} firmó "Revisado y Aprobado por" en ${dc.sgiCode} (${dc.version}).`
+      `${user.displayName} estampó firma de aprobación "Revisado y Aprobado por" (Paso B) en ${dc.sgiCode} (${dc.version}).`
     );
 
     const adminAlerts = dispatchBidirectionalAlerts({
       recipients: getRealAdminRecipients(state.users, user.email),
       category: 'validacion_dc',
-      title: `DC aprobada por Gerente: ${dc.sgiCode}`,
-      body: `${user.displayName} aprobó y firmó "${dc.title}" (${dc.sgiCode} · ${dc.version}). Nuevo estatus: ${updatedDC.status}.`,
+      title: `DC firmada y aprobada por Gerente (Paso B): ${dc.sgiCode}`,
+      body: `${user.displayName} añadió su firma en "Revisado y Aprobado por" para "${dc.title}" (${dc.sgiCode} · ${dc.version}). Nuevo estatus: ${updatedDC.status}.`,
       route: 'descripciones',
       targetId: dc.id,
-      actionLabel: 'Ver DC validada por Gerente',
+      actionLabel: 'Ver DC aprobada por Gerente',
     });
 
-    updateState((prev) => {
-      void persistDocument('jobDescriptions', dcId, updatedDC);
-      return {
-        ...prev,
-        jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
-        notifications: [...adminAlerts.notifications, ...prev.notifications],
-        messages: [...prev.messages, ...adminAlerts.messages],
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
-    showToast(`DC ${dc.sgiCode} aprobada y devuelta en tiempo real a Gestión Humana.`);
+    await updateFirestoreDoc('jobDescriptions', dcId, dcSignPatch);
+
+    updateState((prev) => ({
+      ...prev,
+      jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
+      notifications: [...adminAlerts.notifications, ...prev.notifications],
+      messages: [...prev.messages, ...adminAlerts.messages],
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
+    showToast(`Firma "Revisado y Aprobado por" registrada en ${dc.sgiCode} y notificada a Gestión Humana.`);
   };
 
   const handleSignDCByEmployee = async (dcId: string, employeeId: string, sigPayload: SignaturePayload) => {
@@ -895,12 +1067,12 @@ export default function App() {
     const totalOcc = state.employees.filter((e) => e.positionId === dc.positionId).length;
     const allSigned = totalOcc > 0 ? nextSigs.length >= totalOcc : nextSigs.length > 0;
 
-    const updatedDC: JobDescription = {
-      ...dc,
+    const collabPatch = {
       collaboratorSignatures: nextSigs,
       status: allSigned && dc.managerValidation.validated ? DC_STATUSES.VIGENTE : dc.status,
       updatedAt: sigPayload.signedAt,
     };
+    const updatedDC: JobDescription = { ...dc, ...collabPatch };
 
     const auditEntry = logAudit(
       'DC_FIRMADA_OCUPANTE',
@@ -919,6 +1091,7 @@ export default function App() {
       actionLabel: 'Ver DC firmada',
     });
 
+    await updateFirestoreDoc('jobDescriptions', dcId, collabPatch);
     if (emp) {
       void updateFirestoreDoc('employees', emp.id, {
         dcSigned: true,
@@ -926,19 +1099,16 @@ export default function App() {
       });
     }
 
-    updateState((prev) => {
-      void persistDocument('jobDescriptions', dcId, updatedDC);
-      return {
-        ...prev,
-        jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
-        employees: prev.employees.map((e) =>
-          e.id === signerEmployeeId ? { ...e, dcSigned: true, dcSignedAt: sigPayload.signedAt } : e
-        ),
-        notifications: [...adminAlerts.notifications, ...prev.notifications],
-        messages: [...prev.messages, ...adminAlerts.messages],
-        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
-      };
-    });
+    updateState((prev) => ({
+      ...prev,
+      jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
+      employees: prev.employees.map((e) =>
+        e.id === signerEmployeeId ? { ...e, dcSigned: true, dcSignedAt: sigPayload.signedAt } : e
+      ),
+      notifications: [...adminAlerts.notifications, ...prev.notifications],
+      messages: [...prev.messages, ...adminAlerts.messages],
+      auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+    }));
     showToast(`Firma digital de Ocupante registrada (${sigPayload.hash}) y notificada a Gestión Humana.`);
   };
 
@@ -1151,23 +1321,66 @@ export default function App() {
     );
   };
 
+  const syncGrantWindowToEntity = (
+    grantsList: TemporaryAccessGrant[],
+    type: TemporaryAccessGrant['type'],
+    entityId: string
+  ) => {
+    const now = Date.now();
+    const maxExpMs = grantsList
+      .filter((x) => {
+        if (!x.active || x.type !== type) return false;
+        const matchId = type === 'gerente_org_sign' ? (x.gerenciaId === entityId || x.dcId === entityId) : x.dcId === entityId;
+        if (!matchId) return false;
+        const ts = new Date(x.expiresAt).getTime();
+        return ts > now;
+      })
+      .reduce((acc, x) => Math.max(acc, new Date(x.expiresAt).getTime()), 0);
+
+    if (type === 'gerente_org_sign') {
+      void updateFirestoreDoc('gerencias', entityId, { managerSignAllowedUntilMs: maxExpMs });
+    } else if (type === 'gerente_dc_edit') {
+      void updateFirestoreDoc('jobDescriptions', entityId, { managerEditAllowedUntilMs: maxExpMs });
+    } else if (type === 'gerente_dc_sign') {
+      void updateFirestoreDoc('jobDescriptions', entityId, { managerSignAllowedUntilMs: maxExpMs });
+    } else if (type === 'colaborador_dc_sign') {
+      void updateFirestoreDoc('jobDescriptions', entityId, { collaboratorSignAllowedUntilMs: maxExpMs });
+    }
+  };
+
   const handleGrantAccess = (input: NewTempAccessInput) => {
     if (!user || !state) return;
     const nowMs = Date.now();
-    const tokenPrefix = input.type === 'gerente_dc_edit' ? 'LS-GER' : 'LS-SIGN';
+    const expiresAtMs = nowMs + input.durationHours * 3600 * 1000;
+    const expiresAtIso = new Date(expiresAtMs).toISOString();
+    const tokenPrefix =
+      input.type === 'gerente_org_sign'
+        ? 'LS-ORG'
+        : input.type === 'gerente_dc_edit'
+          ? 'LS-EDI'
+          : input.type === 'gerente_dc_sign'
+            ? 'LS-APR'
+            : 'LS-SIGN';
     const cleanInputEmail = input.targetEmail.trim().toLowerCase();
 
-    // Resolver usuario real registrado en Firestore (`uid` y `email`) para entrega exacta en tiempo real
     const targetDc = state.jobDescriptions.find((d) => d.id === input.dcId);
+    const resolvedGerenciaId = input.gerenciaId ?? targetDc?.gerenciaId ?? null;
+
+    // Resolver usuario real registrado en Firestore (`uid` y `email`) para entrega exacta en tiempo real
+    const isGerenteGrant =
+      input.type === 'gerente_org_sign' ||
+      input.type === 'gerente_dc_edit' ||
+      input.type === 'gerente_dc_sign';
+
     const matchedUser =
       (input.targetUid ? state.users.find((u) => u.uid === input.targetUid) : undefined) ??
       state.users.find((u) => u.email.trim().toLowerCase() === cleanInputEmail) ??
-      (input.type === 'gerente_dc_edit' && targetDc
+      (isGerenteGrant && resolvedGerenciaId
         ? state.users.find(
             (u) =>
               u.role === ROLES.GERENTE_AREA &&
               u.active !== false &&
-              u.gerenciaId === targetDc.gerenciaId
+              u.gerenciaId === resolvedGerenciaId
           )
         : undefined) ??
       (input.type === 'colaborador_dc_sign' && input.employeeId
@@ -1180,15 +1393,19 @@ export default function App() {
     const resolvedUid = matchedUser?.uid ?? input.targetUid ?? null;
     const resolvedName = matchedUser?.displayName ?? input.targetName;
 
-    // Si es un colaborador registrado y le faltaba positionId/gerenciaId/employeeId en su perfil, sincronizarlo
+    // Sincronizar perfil del colaborador con su DC y cargo exactos (solo lectura y firma de SU DC)
     if (input.type === 'colaborador_dc_sign' && matchedUser && targetDc) {
-      const profilePatch: Partial<Pick<UserProfile, 'gerenciaId' | 'positionId' | 'employeeId'>> = {};
-      if (!matchedUser.gerenciaId && targetDc.gerenciaId) profilePatch.gerenciaId = targetDc.gerenciaId;
-      if (!matchedUser.positionId && targetDc.positionId) profilePatch.positionId = targetDc.positionId;
-      if (!matchedUser.employeeId && input.employeeId) profilePatch.employeeId = input.employeeId;
-      if (Object.keys(profilePatch).length > 0) {
-        void updateUserAccessProfile(matchedUser.uid, profilePatch);
+      const profilePatch: Partial<
+        Pick<UserProfile, 'gerenciaId' | 'positionId' | 'assignedDcId' | 'employeeId'>
+      > = {
+        gerenciaId: targetDc.gerenciaId,
+        positionId: targetDc.positionId,
+        assignedDcId: targetDc.id,
+      };
+      if (input.employeeId && !matchedUser.employeeId) {
+        profilePatch.employeeId = input.employeeId;
       }
+      void updateUserAccessProfile(matchedUser.uid, profilePatch);
     }
 
     const newGrant: TemporaryAccessGrant = {
@@ -1199,25 +1416,102 @@ export default function App() {
       targetName: resolvedName,
       targetRole: input.targetRole,
       employeeId: input.employeeId ?? matchedUser?.employeeId ?? null,
+      gerenciaId: resolvedGerenciaId,
       dcId: input.dcId,
       dcTitle: input.dcTitle,
       gerenciaName: input.gerenciaName,
       grantedBy: user.displayName,
       grantedAt: new Date(nowMs).toISOString(),
-      expiresAt: new Date(nowMs + input.durationHours * 3600 * 1000).toISOString(),
+      expiresAt: expiresAtIso,
       active: true,
       reason: input.reason,
       accessToken: `${tokenPrefix}-${Math.floor(1000 + Math.random() * 8999)}`,
     };
 
+    // Actualizar ventanas de permiso en Firestore para cumplimiento estricto en firestore.rules
+    const revokedEditGrantIds: string[] = [];
+    if (input.type === 'gerente_org_sign' && resolvedGerenciaId) {
+      void updateFirestoreDoc('gerencias', resolvedGerenciaId, {
+        status: 'Pendiente validación gerencial',
+        lastUpdated: new Date(nowMs).toISOString(),
+        managerSignAllowedUntilMs: expiresAtMs,
+      });
+    } else if (input.type === 'gerente_dc_edit' && targetDc) {
+      void updateFirestoreDoc('jobDescriptions', targetDc.id, {
+        managerEditAllowedUntilMs: expiresAtMs,
+        updatedAt: new Date(nowMs).toISOString(),
+      });
+    } else if (input.type === 'gerente_dc_sign' && targetDc) {
+      // Al avanzar a Paso B (Firma), cerrar ventanas de edición Paso A abiertas en esta DC
+      for (const existing of state.temporaryAccess) {
+        if (existing.type === 'gerente_dc_edit' && existing.dcId === targetDc.id && existing.active) {
+          revokedEditGrantIds.push(existing.id);
+          void updateFirestoreDoc('temporaryAccess', existing.id, { active: false });
+        }
+      }
+      void updateFirestoreDoc('jobDescriptions', targetDc.id, {
+        managerEditAllowedUntilMs: 0,
+        managerSignAllowedUntilMs: expiresAtMs,
+        status: DC_STATUSES.PENDIENTE_VALIDACION,
+        updatedAt: new Date(nowMs).toISOString(),
+      });
+    } else if (input.type === 'colaborador_dc_sign' && targetDc) {
+      void updateFirestoreDoc('jobDescriptions', targetDc.id, {
+        collaboratorSignAllowedUntilMs: expiresAtMs,
+        updatedAt: new Date(nowMs).toISOString(),
+      });
+    }
+
+    const auditCodeMap: Record<TemporaryAccessGrant['type'], string> = {
+      gerente_org_sign: 'PERMISO_1_ORG_GERENTE',
+      gerente_dc_edit: 'PERMISO_2A_EDICION_DC_GERENTE',
+      gerente_dc_sign: 'PERMISO_2B_FIRMA_DC_GERENTE',
+      colaborador_dc_sign: 'PERMISO_FIRMA_COLABORADOR',
+    };
     const auditEntry = logAudit(
-      input.type === 'gerente_dc_edit' ? 'PERMISO_EDICION_GERENTE' : 'PERMISO_FIRMA_COLABORADOR',
+      auditCodeMap[input.type],
       'Acceso Temporal',
       newGrant.accessToken,
-      `Habilitó acceso temporal (${input.durationHours}h) a ${resolvedName} (${resolvedEmail}) sobre "${input.dcTitle}".`
+      `Habilitó acceso temporal (${input.durationHours}h · ${auditCodeMap[input.type]}) a ${resolvedName} (${resolvedEmail}) sobre "${input.dcTitle}".`
     );
 
-    // Notificación en tiempo real (campana) + Mensaje Interno con enlace directo al documento
+    const alertConfig =
+      input.type === 'gerente_org_sign'
+        ? {
+            category: 'validacion_org' as NotificationCategory,
+            title: `Permiso 1 · Firma de Organigrama habilitada: ${input.dcTitle}`,
+            body: `${user.displayName} te habilitó acceso temporal (${input.durationHours}h) para revisar y añadir tu firma digital de validación en "${input.dcTitle}". Motivo: ${input.reason}`,
+            route: 'organigrama' as ModuleRoute,
+            targetId: resolvedGerenciaId ?? input.dcId,
+            actionLabel: 'Abrir Organigrama para validar y firmar',
+          }
+        : input.type === 'gerente_dc_edit'
+          ? {
+              category: 'validacion_dc' as NotificationCategory,
+              title: `Paso A · Edición de DC habilitada: ${input.dcTitle}`,
+              body: `${user.displayName} te habilitó permiso de edición (${input.durationHours}h) sobre "${input.dcTitle}". Edita el contenido y envíalo a Gestión Humana para revisión antes de la firma final. Motivo: ${input.reason}`,
+              route: 'descripciones' as ModuleRoute,
+              targetId: input.dcId,
+              actionLabel: 'Abrir DC para editar (Paso A)',
+            }
+          : input.type === 'gerente_dc_sign'
+            ? {
+                category: 'validacion_dc' as NotificationCategory,
+                title: `Paso B · Firma de Aprobación DC habilitada: ${input.dcTitle}`,
+                body: `${user.displayName} revisó y validó "${input.dcTitle}" y habilitó tu permiso (${input.durationHours}h) para añadir tu firma en "Revisado y Aprobado por".`,
+                route: 'descripciones' as ModuleRoute,
+                targetId: input.dcId,
+                actionLabel: 'Abrir DC para firmar aprobación (Paso B)',
+              }
+            : {
+                category: 'firma_dc' as NotificationCategory,
+                title: `Descripción de Cargo lista para firma: ${input.dcTitle}`,
+                body: `${user.displayName} habilitó tu acceso de solo lectura y firma (${input.durationHours}h) para revisar y firmar digitalmente tu Descripción de Cargo "${input.dcTitle}".`,
+                route: 'mi-dc' as ModuleRoute,
+                targetId: input.dcId,
+                actionLabel: 'Abrir y firmar mi Descripción de Cargo',
+              };
+
     const alerts = dispatchBidirectionalAlerts({
       recipients: [
         {
@@ -1227,36 +1521,98 @@ export default function App() {
           role: input.targetRole,
         },
       ],
-      category: input.type === 'gerente_dc_edit' ? 'validacion_dc' : 'firma_dc',
-      title:
-        input.type === 'gerente_dc_edit'
-          ? `Acceso habilitado para validar DC: ${input.dcTitle}`
-          : `Descripción de Cargo lista para firma: ${input.dcTitle}`,
-      body:
-        input.type === 'gerente_dc_edit'
-          ? `${user.displayName} te habilitó acceso temporal (${input.durationHours}h) para editar, comentar y validar "${input.dcTitle}". Motivo: ${input.reason}`
-          : `${user.displayName} habilitó tu acceso temporal (${input.durationHours}h) para revisar y firmar digitalmente tu Descripción de Cargo "${input.dcTitle}".`,
-      route: input.type === 'gerente_dc_edit' ? 'descripciones' : 'mi-dc',
-      targetId: input.dcId,
-      actionLabel:
-        input.type === 'gerente_dc_edit'
-          ? 'Abrir DC para editar y validar'
-          : 'Abrir y firmar mi Descripción de Cargo',
+      ...alertConfig,
     });
 
     updateState((prev) => {
       void persistDocument('temporaryAccess', newGrant.id, newGrant);
       return {
         ...prev,
-        temporaryAccess: [newGrant, ...prev.temporaryAccess],
+        gerencias:
+          input.type === 'gerente_org_sign' && resolvedGerenciaId
+            ? prev.gerencias.map((g) =>
+                g.id === resolvedGerenciaId
+                  ? {
+                      ...g,
+                      status: 'Pendiente validación gerencial',
+                      lastUpdated: new Date(nowMs).toISOString(),
+                      managerSignAllowedUntilMs: expiresAtMs,
+                    }
+                  : g
+              )
+            : prev.gerencias,
+        jobDescriptions: targetDc
+          ? prev.jobDescriptions.map((d) => {
+              if (d.id !== targetDc.id) return d;
+              if (input.type === 'gerente_dc_edit') {
+                return { ...d, managerEditAllowedUntilMs: expiresAtMs };
+              }
+              if (input.type === 'gerente_dc_sign') {
+                return {
+                  ...d,
+                  managerEditAllowedUntilMs: 0,
+                  managerSignAllowedUntilMs: expiresAtMs,
+                  status: DC_STATUSES.PENDIENTE_VALIDACION,
+                };
+              }
+              if (input.type === 'colaborador_dc_sign') {
+                return { ...d, collaboratorSignAllowedUntilMs: expiresAtMs };
+              }
+              return d;
+            })
+          : prev.jobDescriptions,
+        temporaryAccess: [
+          newGrant,
+          ...prev.temporaryAccess.map((g) =>
+            revokedEditGrantIds.includes(g.id) ? { ...g, active: false } : g
+          ),
+        ],
         notifications: [...alerts.notifications, ...prev.notifications],
         messages: [...prev.messages, ...alerts.messages],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
     showToast(
-      `Acceso temporal habilitado, notificación y mensaje enviados a ${resolvedName} (${resolvedEmail}).`
+      `Permiso habilitado, notificación y mensaje enviados a ${resolvedName} (${resolvedEmail}).`
     );
+  };
+
+  const handleQuickGrantManagerDCStage = (
+    dcId: string,
+    stage: 'gerente_dc_edit' | 'gerente_dc_sign'
+  ) => {
+    if (!state) return;
+    const dc = state.jobDescriptions.find((d) => d.id === dcId);
+    if (!dc) return;
+    const ger = state.gerencias.find((g) => g.id === dc.gerenciaId);
+    const recipients = getRealGerenteRecipients(state.users, dc.gerenciaId, {
+      email: ger?.managerEmail,
+      name: ger?.managerName,
+    });
+    if (recipients.length === 0) {
+      showToast(
+        `No se encontró un Gerente de Área registrado para ${dc.gerenciaName}. Asígnelo en Usuarios y Accesos.`
+      );
+      return;
+    }
+    for (const r of recipients) {
+      handleGrantAccess({
+        type: stage,
+        targetUid: r.uid ?? null,
+        targetEmail: r.email,
+        targetName: r.name,
+        targetRole: ROLES.GERENTE_AREA,
+        gerenciaId: dc.gerenciaId,
+        dcId: dc.id,
+        dcTitle: dc.title,
+        gerenciaName: dc.gerenciaName,
+        durationHours: 72,
+        reason:
+          stage === 'gerente_dc_edit'
+            ? 'Paso A: Edición técnica de contenido de DC para revisión de Gestión Humana.'
+            : 'Paso B: Gestión Humana validó los cambios; habilitado para firma en "Revisado y Aprobado por".',
+      });
+    }
   };
 
   const handleEnableSignatureForEmployee = (
@@ -1280,6 +1636,7 @@ export default function App() {
       targetName: matchedCollab?.displayName ?? emp.fullName,
       targetRole: ROLES.COLABORADOR,
       employeeId: emp.id,
+      gerenciaId: resolvedDc?.gerenciaId ?? emp.gerenciaId,
       dcId: resolvedDc?.id ?? dcId ?? `dc-${emp.positionId}`,
       dcTitle: resolvedDc?.title ?? posTitle,
       gerenciaName: gerName,
@@ -1298,6 +1655,13 @@ export default function App() {
       `Revocó anticipadamente el acceso temporal de ${g?.targetName ?? ''}.`
     );
     void updateFirestoreDoc('temporaryAccess', grantId, { active: false });
+    const nextGrants = state.temporaryAccess.map((x) =>
+      x.id === grantId ? { ...x, active: false } : x
+    );
+    if (g) {
+      const entityId = g.type === 'gerente_org_sign' ? (g.gerenciaId || g.dcId) : g.dcId;
+      if (entityId) syncGrantWindowToEntity(nextGrants, g.type, entityId);
+    }
     updateState((prev) => ({
       ...prev,
       temporaryAccess: prev.temporaryAccess.map((x) => (x.id === grantId ? { ...x, active: false } : x)),
@@ -1318,6 +1682,11 @@ export default function App() {
       `Extendió +${extraHours}h el acceso temporal de ${g.targetName}.`
     );
     void updateFirestoreDoc('temporaryAccess', grantId, { expiresAt: newExp, active: true });
+    const nextGrants = state.temporaryAccess.map((x) =>
+      x.id === grantId ? { ...x, expiresAt: newExp, active: true } : x
+    );
+    const entityId = g.type === 'gerente_org_sign' ? (g.gerenciaId || g.dcId) : g.dcId;
+    if (entityId) syncGrantWindowToEntity(nextGrants, g.type, entityId);
     updateState((prev) => ({
       ...prev,
       temporaryAccess: prev.temporaryAccess.map((x) =>
@@ -1663,17 +2032,6 @@ export default function App() {
         });
       }
     } else if (user.role === ROLES.GERENTE_AREA) {
-      const myGer = state.gerencias.find((g) => g.id === user.gerenciaId);
-      if (myGer && !myGer.managerValidation.validated) {
-        live.push({
-          id: 'notif-my-org',
-          title: `Organigrama ${myGer.fullCode} pendiente de firma`,
-          description: 'Revise la estructura de su área y registre su firma.',
-          route: 'organigrama',
-          targetId: myGer.id,
-          read: false,
-        });
-      }
       state.temporaryAccess
         .filter(
           (g) =>
@@ -1681,15 +2039,36 @@ export default function App() {
             isGrantActive(g)
         )
         .forEach((g) => {
-          live.push({
-            id: `notif-grant-${g.id}`,
-            title: `Permiso temporal activo: ${g.dcTitle}`,
-            description: 'Haga clic para editar, comentar o validar esta Descripción de Cargo.',
-            route: 'descripciones',
-            dcId: g.dcId,
-            targetId: g.dcId,
-            read: false,
-          });
+          if (g.type === 'gerente_org_sign') {
+            live.push({
+              id: `notif-grant-${g.id}`,
+              title: `Permiso 1 · Firma de Organigrama: ${g.dcTitle}`,
+              description: 'Revise la estructura de su gerencia y añada su firma digital de validación.',
+              route: 'organigrama',
+              targetId: g.gerenciaId ?? g.dcId,
+              read: false,
+            });
+          } else if (g.type === 'gerente_dc_sign') {
+            live.push({
+              id: `notif-grant-${g.id}`,
+              title: `Paso B · Firma de Aprobación DC: ${g.dcTitle}`,
+              description: 'Gestión Humana validó los cambios. Haga clic para firmar en "Revisado y Aprobado por".',
+              route: 'descripciones',
+              dcId: g.dcId,
+              targetId: g.dcId,
+              read: false,
+            });
+          } else {
+            live.push({
+              id: `notif-grant-${g.id}`,
+              title: `Paso A · Edición de DC habilitada: ${g.dcTitle}`,
+              description: 'Edite el contenido y envíelo a Gestión Humana para revisión.',
+              route: 'descripciones',
+              dcId: g.dcId,
+              targetId: g.dcId,
+              read: false,
+            });
+          }
         });
     } else if (user.role === ROLES.COLABORADOR) {
       state.temporaryAccess
@@ -2115,6 +2494,7 @@ export default function App() {
             onPublishOrgChartVersion={handlePublishOrgChartVersion}
             onRequestOrgChartValidation={handleRequestOrgChartValidation}
             onAddPosition={handleAddPosition}
+            onDeletePosition={handleDeletePosition}
             onUpdateSalary={handleUpdateSalary}
             onToast={showToast}
           />
@@ -2132,6 +2512,8 @@ export default function App() {
             onSignDCByEmployee={handleSignDCByEmployee}
             onArchiveAndBumpDC={handleArchiveAndBumpDC}
             onCreateDCForPosition={handleCreateDCForPosition}
+            onDeleteDC={handleDeleteDC}
+            onQuickGrantManagerDCStage={handleQuickGrantManagerDCStage}
             onToast={showToast}
           />
         )}

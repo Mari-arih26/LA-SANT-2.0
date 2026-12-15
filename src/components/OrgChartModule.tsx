@@ -28,12 +28,20 @@ import {
   SlidersHorizontal,
   Move,
   Send,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import StatusBadge from './StatusBadge';
 import SignatureModal from './SignatureModal';
 import ApprovalTimeline, { getOrgLifecycle } from './ApprovalTimeline';
-import { ROLES, POSITION_LEVELS, isManagerialLevel } from '../utils/rbac';
+import {
+  ROLES,
+  POSITION_LEVELS,
+  isManagerialLevel,
+  getActiveManagerOrgSignGrant,
+  formatRemainingTime,
+} from '../utils/rbac';
 import {
   exportOrgChartAsPng,
   exportOrgChartAsSvg,
@@ -69,6 +77,7 @@ interface OrgChartModuleProps {
   onPublishOrgChartVersion: (gerenciaId: string) => void;
   onRequestOrgChartValidation?: (gerenciaId: string) => void;
   onAddPosition: (pos: Omit<Position, 'id' | 'dcId'>) => void;
+  onDeletePosition?: (positionId: string, opts?: { deleteLinkedDC?: boolean }) => Promise<void> | void;
   onUpdateSalary: (positionId: string, salary: SalaryOffer) => void;
   onToast?: (msg: string) => void;
 }
@@ -104,6 +113,7 @@ export default function OrgChartModule({
   onPublishOrgChartVersion,
   onRequestOrgChartValidation,
   onAddPosition,
+  onDeletePosition,
   onUpdateSalary,
   onToast,
 }: OrgChartModuleProps) {
@@ -143,6 +153,9 @@ export default function OrgChartModule({
   const [occSignedFilter, setOccSignedFilter] = useState<'all' | 'signed' | 'unsigned'>('all');
   const [showSignModal, setShowSignModal] = useState(false);
   const [showNewPosModal, setShowNewPosModal] = useState(false);
+  const [positionToDelete, setPositionToDelete] = useState<Position | null>(null);
+  const [deleteLinkedDC, setDeleteLinkedDC] = useState(true);
+  const [deletingPosition, setDeletingPosition] = useState(false);
   const [editingSalary, setEditingSalary] = useState<SalaryOffer | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'svg' | 'png' | 'pdf' | null>(null);
   const [zoomPct, setZoomPct] = useState<number>(100);
@@ -417,72 +430,96 @@ export default function OrgChartModule({
       }
     }
 
+    const canDeleteNode = Boolean(permissions.canDeleteOrgPosition && onDeletePosition);
+
     return (
       <li key={node.id} className={node.isAdvisory ? 'advisory-branch' : ''}>
         <div className="relative flex flex-col items-center">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedPositionId(node.id);
-              setDrawerTab('ocupantes');
-              setEditingSalary(null);
-            }}
-            className={`${activeCardStyle.widthClass} relative overflow-hidden rounded-xl text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-md ${
-              isTop
-                ? `${activePalette.topBg} text-white`
-                : 'border border-slate-300 bg-white text-slate-900 hover:border-[#6D28D9]'
-            } ${node.isAdvisory ? 'border-2 border-dashed border-[#7C3AED]' : 'border'} ${
-              selectedPositionId === node.id ? 'ring-3 ring-[#6D28D9]/30 border-[#6D28D9]' : ''
-            }`}
-          >
-            {!isTop && <span className={`absolute inset-x-0 top-0 h-1 ${activePalette.accentBar}`} />}
-            <div
-              className={`tabular-nums flex items-center justify-between gap-2 text-[10px] font-semibold tracking-wide ${
-                isTop ? 'text-white/80' : 'text-slate-500'
+          <div className="group relative">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPositionId(node.id);
+                setDrawerTab('ocupantes');
+                setEditingSalary(null);
+              }}
+              className={`${activeCardStyle.widthClass} relative overflow-hidden rounded-xl text-left shadow-xs transition hover:-translate-y-0.5 hover:shadow-md ${
+                isTop
+                  ? `${activePalette.topBg} text-white`
+                  : 'border border-slate-300 bg-white text-slate-900 hover:border-[#6D28D9]'
+              } ${node.isAdvisory ? 'border-2 border-dashed border-[#7C3AED]' : 'border'} ${
+                selectedPositionId === node.id ? 'ring-3 ring-[#6D28D9]/30 border-[#6D28D9]' : ''
               }`}
             >
-              <span className="truncate">{node.code}</span>
-              <span className={`shrink-0 ${node.isAdvisory && !isTop ? 'text-[#6D28D9]' : ''}`}>
-                {node.isAdvisory ? 'Asesoría' : node.level}
-              </span>
-            </div>
-            <div
-              className={`mt-1.5 break-words whitespace-normal text-[13px] font-bold leading-snug ${
-                isTop ? 'text-white' : 'text-slate-900'
-              }`}
-            >
-              {node.title}
-            </div>
-            {cardStyle === 'detallado' && (
-              <div className={`mt-1 break-words text-[11px] leading-snug ${isTop ? 'text-white/75' : 'text-slate-500'}`}>
-                {node.department} {node.bandaSG ? `· Banda ${node.bandaSG}` : ''}
-              </div>
-            )}
-            {subtitleText && (
+              {!isTop && <span className={`absolute inset-x-0 top-0 h-1 ${activePalette.accentBar}`} />}
               <div
-                className={`tabular-nums mt-2 flex items-center justify-between gap-2 text-xs font-semibold ${
-                  occupants.length === 0
-                    ? isTop
-                      ? 'text-[#DBEAFE]'
-                      : 'text-slate-500'
-                    : isTop
-                      ? 'text-[#D1FAE5]'
-                      : 'text-[#1E3A8A]'
+                className={`tabular-nums flex items-center justify-between gap-2 text-[10px] font-semibold tracking-wide ${
+                  canDeleteNode ? 'pr-7' : ''
+                } ${isTop ? 'text-white/80' : 'text-slate-500'}`}
+              >
+                <span className="truncate">{node.code}</span>
+                <span className={`shrink-0 ${node.isAdvisory && !isTop ? 'text-[#6D28D9]' : ''}`}>
+                  {node.isAdvisory ? 'Asesoría' : node.level}
+                </span>
+              </div>
+              <div
+                className={`mt-1.5 break-words whitespace-normal text-[13px] font-bold leading-snug ${
+                  isTop ? 'text-white' : 'text-slate-900'
                 }`}
               >
-                <span className="break-words whitespace-normal leading-snug">{subtitleText}</span>
-                {!hasDC && (
-                  <span
-                    className={`no-print shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                      isTop ? 'bg-white/20 text-white' : 'bg-[#FEF3C7] text-[#B45309]'
-                    }`}
-                  >
-                    Sin DC
-                  </span>
-                )}
+                {node.title}
               </div>
+              {cardStyle === 'detallado' && (
+                <div className={`mt-1 break-words text-[11px] leading-snug ${isTop ? 'text-white/75' : 'text-slate-500'}`}>
+                  {node.department} {node.bandaSG ? `· Banda ${node.bandaSG}` : ''}
+                </div>
+              )}
+              {subtitleText && (
+                <div
+                  className={`tabular-nums mt-2 flex items-center justify-between gap-2 text-xs font-semibold ${
+                    occupants.length === 0
+                      ? isTop
+                        ? 'text-[#DBEAFE]'
+                        : 'text-slate-500'
+                      : isTop
+                        ? 'text-[#D1FAE5]'
+                        : 'text-[#1E3A8A]'
+                  }`}
+                >
+                  <span className="break-words whitespace-normal leading-snug">{subtitleText}</span>
+                  {!hasDC && (
+                    <span
+                      className={`no-print shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                        isTop ? 'bg-white/20 text-white' : 'bg-[#FEF3C7] text-[#B45309]'
+                      }`}
+                    >
+                      Sin DC
+                    </span>
+                  )}
+                </div>
+              )}
+            </button>
+
+            {canDeleteNode && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDeleteLinkedDC(true);
+                  setPositionToDelete(node);
+                }}
+                title={`Eliminar cargo "${node.title}"`}
+                aria-label={`Eliminar cargo ${node.title}`}
+                className={`no-print absolute top-2 right-2 z-10 inline-flex h-6 w-6 items-center justify-center rounded-md border transition ${
+                  isTop
+                    ? 'border-white/20 bg-white/10 text-white/85 hover:border-red-300 hover:bg-red-600 hover:text-white'
+                    : 'border-slate-200/90 bg-white/95 text-slate-400 hover:border-red-200 hover:bg-red-50 hover:text-[#B91C1C]'
+                }`}
+              >
+                <Trash2 size={12} />
+              </button>
             )}
-          </button>
+          </div>
 
           {node.children.length > 0 && (
             <button
@@ -504,11 +541,22 @@ export default function OrgChartModule({
     );
   };
 
+  const activeOrgSignGrant = useMemo(() => {
+    if (!isManager || !currentGerencia) return undefined;
+    return getActiveManagerOrgSignGrant(
+      state.temporaryAccess,
+      user.email,
+      currentGerencia.id,
+      user.uid
+    );
+  }, [isManager, currentGerencia, state.temporaryAccess, user.email, user.uid]);
+
   const canSignCurrentOrg = Boolean(
     currentGerencia &&
       permissions.canValidateOrgChart &&
       !currentGerencia.managerValidation.validated &&
-      (user.role === ROLES.ADMIN_PLANIFICACION || user.gerenciaId === currentGerencia.id)
+      (user.role === ROLES.ADMIN_PLANIFICACION ||
+        (isManager && user.gerenciaId === currentGerencia.id && Boolean(activeOrgSignGrant)))
   );
 
   const canPublishCurrentOrg = Boolean(
@@ -640,7 +688,11 @@ export default function OrgChartModule({
                   }}
                   aria-label="Seleccionar gerencia"
                 >
-                  {!isManager && <option value="all">Estructura Corporativa Completa (8 Gerencias)</option>}
+                  {!isManager && (
+                    <option value="all">
+                      Estructura Corporativa Completa ({availableGerencias.length} Gerencia{availableGerencias.length === 1 ? '' : 's'})
+                    </option>
+                  )}
                   {availableGerencias.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.fullCode} — {g.name}
@@ -847,9 +899,15 @@ export default function OrgChartModule({
                     className="no-print inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3 text-xs font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]"
                     onClick={() => onRequestOrgChartValidation(currentGerencia.id)}
                   >
-                    <Send size={13} /> Solicitar validación al Gerente
+                    <Send size={13} /> Habilitar firma de Organigrama al Gerente
                   </button>
                 )}
+
+              {isManager && !currentGerencia.managerValidation.validated && !activeOrgSignGrant && (
+                <span className="no-print inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600">
+                  <Lock size={11} /> Esperando habilitación de firma por Gestión Humana
+                </span>
+              )}
 
               {canSignCurrentOrg && (
                 <button
@@ -858,7 +916,7 @@ export default function OrgChartModule({
                   onClick={() => setShowSignModal(true)}
                 >
                   <PenTool size={13} />{' '}
-                  {isManager ? 'Aprobar, firmar y devolver a Gestión Humana' : 'Revisar y Firmar'}
+                  {isManager ? 'Añadir firma de validación y notificar a GH' : 'Revisar y Firmar'}
                 </button>
               )}
 
@@ -872,6 +930,26 @@ export default function OrgChartModule({
                 </button>
               )}
             </div>
+          </div>
+        )}
+
+        {/* Banner activo de Permiso 1 para Gerente de Área */}
+        {isManager && currentGerencia && activeOrgSignGrant && !currentGerencia.managerValidation.validated && (
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 bg-emerald-500/[0.06] px-5 py-3 text-[13px] text-[#047857]">
+            <div className="flex items-start gap-2.5">
+              <ShieldCheck size={17} className="mt-0.5 shrink-0 text-[#059669]" />
+              <div>
+                <strong>Permiso 1 activo — Validación y Firma de Organigrama ({formatRemainingTime(activeOrgSignGrant.expiresAt)}):</strong>{' '}
+                Revise la estructura jerárquica de su gerencia y estampe su firma digital para notificar a Gestión Humana.
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowSignModal(true)}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 text-xs font-semibold text-white transition hover:bg-[#047857]"
+            >
+              <PenTool size={13} /> Añadir firma digital
+            </button>
           </div>
         )}
 
@@ -956,14 +1034,29 @@ export default function OrgChartModule({
                   {selectedPos.department} · {selectedPos.sede}
                 </p>
               </div>
-              <button
-                type="button"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-[#DDD6FE] hover:bg-[#F5F3FF] hover:text-[#6D28D9]"
-                onClick={() => setSelectedPositionId(null)}
-                aria-label="Cerrar panel"
-              >
-                <X size={16} />
-              </button>
+              <div className="flex items-center gap-1.5">
+                {permissions.canDeleteOrgPosition && onDeletePosition && (
+                  <button
+                    type="button"
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-xs font-semibold text-[#B91C1C] transition hover:bg-red-50"
+                    onClick={() => {
+                      setDeleteLinkedDC(true);
+                      setPositionToDelete(selectedPos);
+                    }}
+                    title="Eliminar cargo del organigrama"
+                  >
+                    <Trash2 size={14} /> Eliminar
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition hover:border-[#DDD6FE] hover:bg-[#F5F3FF] hover:text-[#6D28D9]"
+                  onClick={() => setSelectedPositionId(null)}
+                  aria-label="Cerrar panel"
+                >
+                  <X size={16} />
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-1 border-b border-slate-200 px-5">
@@ -1406,6 +1499,130 @@ export default function OrgChartModule({
           </div>
         </div>
       )}
+
+      {/* MODAL DE CONFIRMACIÓN: ELIMINAR CARGO / CAJITA DEL ORGANIGRAMA */}
+      {positionToDelete && onDeletePosition && (() => {
+        const linkedOccupants = state.employees.filter((e) => e.positionId === positionToDelete.id);
+        const linkedDC = positionToDelete.dcId
+          ? state.jobDescriptions.find((d) => d.id === positionToDelete.dcId)
+          : state.jobDescriptions.find((d) => d.positionId === positionToDelete.id);
+        const directSubordinates = state.positions.filter((p) => p.parentId === positionToDelete.id);
+        const gerName = state.gerencias.find((g) => g.id === positionToDelete.gerenciaId)?.name ?? positionToDelete.department;
+
+        return (
+          <div
+            className="ls-modal-backdrop no-print fixed inset-0 z-70 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-pos-modal-title"
+            onClick={() => !deletingPosition && setPositionToDelete(null)}
+          >
+            <div
+              className="ls-modal ls-modal-panel flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start gap-3 border-b border-slate-100 bg-[#F8FAFD] px-6 py-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-500/10 text-[#B91C1C]">
+                  <AlertTriangle size={20} />
+                </div>
+                <div className="flex-1">
+                  <h3 id="delete-pos-modal-title" className="text-[16px] font-bold text-slate-900">
+                    Eliminar cargo del organigrama
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Esta acción elimina permanentemente la posición de Firestore y actualiza métricas en tiempo real.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={deletingPosition}
+                  onClick={() => setPositionToDelete(null)}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+                  aria-label="Cerrar"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-3.5 px-6 py-5 text-[13px]">
+                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                  <div className="tabular-nums text-xs font-semibold text-[#1E3A8A]">{positionToDelete.code}</div>
+                  <div className="mt-0.5 text-[14.5px] font-bold text-slate-900">{positionToDelete.title}</div>
+                  <div className="mt-0.5 text-xs text-slate-500">
+                    {gerName} · {positionToDelete.level}
+                  </div>
+                </div>
+
+                {linkedOccupants.length > 0 && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-500/[0.06] p-3 text-xs text-[#92400E]">
+                    <strong>Ocupante(s) vinculados ({linkedOccupants.length}):</strong>{' '}
+                    {linkedOccupants.slice(0, 4).map((e) => e.fullName).join(', ')}
+                    {linkedOccupants.length > 4 ? ` y ${linkedOccupants.length - 4} más` : ''}. Sus fichas en nómina se conservarán sin referencia rota a este cargo.
+                  </div>
+                )}
+
+                {directSubordinates.length > 0 && (
+                  <div className="rounded-xl border border-blue-200 bg-blue-500/[0.06] p-3 text-xs text-[#1E3A8A]">
+                    <strong>Cargos subordinados ({directSubordinates.length}):</strong> Se reasignarán automáticamente al cargo superior para mantener intacta la jerarquía del organigrama.
+                  </div>
+                )}
+
+                {linkedDC ? (
+                  <div className="rounded-xl border border-red-200/80 bg-red-500/[0.05] p-3 text-xs text-slate-700">
+                    <div className="font-semibold text-[#B91C1C]">
+                      Descripción de Cargo vinculada: {linkedDC.sgiCode} · {linkedDC.title} ({linkedDC.version})
+                    </div>
+                    <label className="mt-2 inline-flex cursor-pointer items-center gap-2 font-medium text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={deleteLinkedDC}
+                        onChange={(e) => setDeleteLinkedDC(e.target.checked)}
+                        className="h-4 w-4 rounded border-slate-300"
+                      />
+                      Eliminar también la Descripción de Cargo vinculada (recomendado para evitar documentos huérfanos)
+                    </label>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-600">
+                    Este cargo no tiene Descripción de Cargo vinculada.
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 bg-[#F8FAFD] px-6 py-3.5">
+                <button
+                  type="button"
+                  disabled={deletingPosition}
+                  onClick={() => setPositionToDelete(null)}
+                  className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingPosition}
+                  onClick={async () => {
+                    setDeletingPosition(true);
+                    try {
+                      await onDeletePosition(positionToDelete.id, { deleteLinkedDC });
+                      if (selectedPositionId === positionToDelete.id) {
+                        setSelectedPositionId(null);
+                      }
+                      setPositionToDelete(null);
+                    } finally {
+                      setDeletingPosition(false);
+                    }
+                  }}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 text-[13px] font-semibold text-white transition hover:bg-[#991B1B] disabled:opacity-50"
+                >
+                  <Trash2 size={14} />
+                  {deletingPosition ? 'Eliminando...' : 'Eliminar cargo'}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

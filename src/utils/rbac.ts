@@ -138,6 +138,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canEditSalary: true,
     canCreateEditDC: true,
     canDeleteArchiveDC: true,
+    canDeleteOrgPosition: true,
     canApproveDC: true,
     canManageOrgChart: true,
     canValidateOrgChart: true,
@@ -154,12 +155,13 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canEvaluateSmartObjectives: true,
   },
   admin_captacion: {
-    modules: ['captacion', 'descripciones', 'objetivos-smart', 'mensajeria'],
+    modules: ['captacion', 'organigrama', 'descripciones', 'objetivos-smart', 'mensajeria'],
     canViewCI: false,
     canViewSalary: true,
     canEditSalary: false,
     canCreateEditDC: false,
-    canDeleteArchiveDC: false,
+    canDeleteArchiveDC: true,
+    canDeleteOrgPosition: true,
     canApproveDC: false,
     canManageOrgChart: false,
     canValidateOrgChart: false,
@@ -167,7 +169,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canManageTempAccess: false,
     canViewManagerDiffs: false,
     canDownloadFiles: true,
-    canExportOrgChart: false,
+    canExportOrgChart: true,
     canUseAI: false,
     canSignOwnDC: false,
     canViewAuditReports: false,
@@ -182,6 +184,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canEditSalary: false,
     canCreateEditDC: false,
     canDeleteArchiveDC: false,
+    canDeleteOrgPosition: false,
     canApproveDC: false,
     canManageOrgChart: false,
     canValidateOrgChart: true,
@@ -204,6 +207,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canEditSalary: false,
     canCreateEditDC: false,
     canDeleteArchiveDC: false,
+    canDeleteOrgPosition: false,
     canApproveDC: false,
     canManageOrgChart: false,
     canValidateOrgChart: false,
@@ -226,6 +230,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canEditSalary: false,
     canCreateEditDC: false,
     canDeleteArchiveDC: false,
+    canDeleteOrgPosition: false,
     canApproveDC: false,
     canManageOrgChart: false,
     canValidateOrgChart: false,
@@ -262,36 +267,88 @@ export function isGrantActive(grant: TemporaryAccessGrant | null | undefined, no
   return new Date(grant.expiresAt).getTime() > now.getTime();
 }
 
+function matchesGrantTarget(
+  grant: TemporaryAccessGrant,
+  userEmail: string,
+  userUid?: string,
+  employeeId?: string
+): boolean {
+  const cleanEmail = userEmail.trim().toLowerCase();
+  return Boolean(
+    (userUid && grant.targetUid === userUid) ||
+      grant.targetEmail.trim().toLowerCase() === cleanEmail ||
+      (employeeId && grant.employeeId === employeeId)
+  );
+}
+
+/** Permiso 1 (Gerente): Validación y firma digital del organigrama de su gerencia */
+export function getActiveManagerOrgSignGrant(
+  grants: TemporaryAccessGrant[],
+  userEmail: string,
+  gerenciaId: string,
+  userUid?: string
+): TemporaryAccessGrant | undefined {
+  return grants.find(
+    (g) =>
+      g.type === 'gerente_org_sign' &&
+      matchesGrantTarget(g, userEmail, userUid) &&
+      (g.gerenciaId === gerenciaId || g.dcId === gerenciaId) &&
+      isGrantActive(g)
+  );
+}
+
+/** Permiso 2 — Paso A (Gerente): Edición de contenido de DC (sin firma final aún) */
+export function getActiveManagerEditGrantForDC(
+  grants: TemporaryAccessGrant[],
+  userEmail: string,
+  dcId: string,
+  userUid?: string
+): TemporaryAccessGrant | undefined {
+  return grants.find(
+    (g) =>
+      g.type === 'gerente_dc_edit' &&
+      matchesGrantTarget(g, userEmail, userUid) &&
+      g.dcId === dcId &&
+      isGrantActive(g)
+  );
+}
+
+/** Permiso 2 — Paso B (Gerente): Firma de aprobación "Revisado y Aprobado por" en DC */
+export function getActiveManagerSignGrantForDC(
+  grants: TemporaryAccessGrant[],
+  userEmail: string,
+  dcId: string,
+  userUid?: string
+): TemporaryAccessGrant | undefined {
+  return grants.find(
+    (g) =>
+      g.type === 'gerente_dc_sign' &&
+      matchesGrantTarget(g, userEmail, userUid) &&
+      g.dcId === dcId &&
+      isGrantActive(g)
+  );
+}
+
 export function getActiveManagerGrantForDC(
   grants: TemporaryAccessGrant[],
   userEmail: string,
   dcId: string,
   userUid?: string
 ): TemporaryAccessGrant | undefined {
-  const cleanEmail = userEmail.trim().toLowerCase();
-  return grants.find(
-    (g) =>
-      g.type === 'gerente_dc_edit' &&
-      ((userUid && g.targetUid === userUid) ||
-        g.targetEmail.trim().toLowerCase() === cleanEmail) &&
-      g.dcId === dcId &&
-      isGrantActive(g)
-  );
+  return getActiveManagerEditGrantForDC(grants, userEmail, dcId, userUid);
 }
 
+/** Permiso Colaborador: Solo lectura y firma de su DC asignada */
 export function getActiveCollaboratorGrant(
   grants: TemporaryAccessGrant[],
   userEmail: string,
   userUid?: string,
   employeeId?: string
 ): TemporaryAccessGrant | undefined {
-  const cleanEmail = userEmail.trim().toLowerCase();
   return grants.find(
     (g) =>
       g.type === 'colaborador_dc_sign' &&
-      ((userUid && g.targetUid === userUid) ||
-        g.targetEmail.trim().toLowerCase() === cleanEmail ||
-        (employeeId && g.employeeId === employeeId)) &&
+      matchesGrantTarget(g, userEmail, userUid, employeeId) &&
       isGrantActive(g)
   );
 }

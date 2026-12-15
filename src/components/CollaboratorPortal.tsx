@@ -86,6 +86,9 @@ export default function CollaboratorPortal({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600">
+            <Lock size={11} /> Solo lectura y firma
+          </span>
           <span className="tabular-nums inline-flex items-center gap-1 rounded-full border border-[#DDD6FE] bg-white px-3 py-1 text-xs font-semibold text-[#6D28D9]">
             <Clock size={12} /> {formatRemainingTime(activeGrant.expiresAt)}
           </span>
@@ -99,7 +102,7 @@ export default function CollaboratorPortal({
               className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#059669] px-4 text-xs font-semibold text-white transition hover:bg-[#047857]"
               onClick={() => setShowSignModal(true)}
             >
-              <PenTool size={14} /> Firmar mi Descripción de Cargo
+              <PenTool size={14} /> Firmar Descripción de Cargo
             </button>
           )}
         </div>
@@ -226,7 +229,7 @@ export default function CollaboratorPortal({
                 className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#059669] px-4 text-xs font-semibold text-white transition hover:bg-[#047857]"
                 onClick={() => setShowSignModal(true)}
               >
-                <PenTool size={14} /> Agregar Firma Digital
+                <PenTool size={14} /> Firmar Descripción de Cargo
               </button>
             </div>
           )}
@@ -242,7 +245,8 @@ export default function CollaboratorPortal({
         signerRole={user.title}
         attestationText="Declaro haber leído y comprendido íntegramente mi Descripción de Cargo oficial (E-G-GH-015#1 v.1) de Laboratorios La Santé C.A."
         onConfirm={async (sigPayload) => {
-          if (employee) await onSignDCByEmployee(assignedDC.id, employee.id, sigPayload);
+          const targetEmployeeId = employee?.id ?? activeGrant.employeeId ?? user.employeeId ?? user.uid;
+          await onSignDCByEmployee(assignedDC.id, targetEmployeeId, sigPayload);
         }}
       />
     </div>

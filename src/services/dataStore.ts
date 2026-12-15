@@ -531,6 +531,7 @@ export async function updateUserAccessProfile(
       | 'gerenciaId'
       | 'employeeId'
       | 'positionId'
+      | 'assignedDcId'
       | 'sede'
       | 'active'
       | 'userType'
@@ -765,7 +766,7 @@ export function subscribeToRoleCollections(
     });
   };
 
-  // 0. Escuchar cambios en el perfil propio (si Admin asigna gerenciaId o positionId en vivo)
+  // 0. Escuchar cambios en el perfil propio (si Admin asigna gerenciaId, positionId o assignedDcId en vivo)
   const selfProfileUnsub = onSnapshot(
     doc(firestore, 'users', user.uid),
     (snap) => {
@@ -775,6 +776,7 @@ export function subscribeToRoleCollections(
         fresh.gerenciaId !== user.gerenciaId ||
         fresh.positionId !== user.positionId ||
         fresh.employeeId !== user.employeeId ||
+        fresh.assignedDcId !== user.assignedDcId ||
         fresh.role !== user.role ||
         fresh.active !== user.active ||
         fresh.accessExpiresAt !== user.accessExpiresAt
@@ -792,7 +794,7 @@ export function subscribeToRoleCollections(
   // 2. Gerencias / Organigramas
   if (isAdmin || isCaptacion || isAuditor) {
     subscribeQueries('gerencias', [collection(firestore, 'gerencias')]);
-  } else if ((isGerente || isColab) && user.gerenciaId) {
+  } else if (isGerente && user.gerenciaId) {
     subscribeDocList('gerencias', [user.gerenciaId], 'gerencias');
   } else {
     onStateChange((prev) => ({ ...prev, gerencias: [] }));
@@ -805,15 +807,10 @@ export function subscribeToRoleCollections(
     subscribeQueries('positions', [
       query(collection(firestore, 'positions'), where('gerenciaId', '==', user.gerenciaId)),
     ]);
-  } else if (isColab) {
-    const posQueries: Array<Query<DocumentData>> = [];
-    if (user.positionId) {
-      posQueries.push(query(collection(firestore, 'positions'), where('id', '==', user.positionId)));
-    }
-    if (user.gerenciaId) {
-      posQueries.push(query(collection(firestore, 'positions'), where('gerenciaId', '==', user.gerenciaId)));
-    }
-    subscribeQueries('positions', posQueries);
+  } else if (isColab && user.positionId) {
+    subscribeQueries('positions', [
+      query(collection(firestore, 'positions'), where('id', '==', user.positionId)),
+    ]);
   } else {
     onStateChange((prev) => ({ ...prev, positions: [] }));
   }
@@ -849,8 +846,8 @@ export function subscribeToRoleCollections(
     if (user.positionId) {
       dcQueries.push(query(collection(firestore, 'jobDescriptions'), where('positionId', '==', user.positionId)));
     }
-    if (user.gerenciaId) {
-      dcQueries.push(query(collection(firestore, 'jobDescriptions'), where('gerenciaId', '==', user.gerenciaId)));
+    if (user.assignedDcId) {
+      dcQueries.push(query(collection(firestore, 'jobDescriptions'), where('id', '==', user.assignedDcId)));
     }
     subscribeQueries('jobDescriptions', dcQueries);
   } else {
