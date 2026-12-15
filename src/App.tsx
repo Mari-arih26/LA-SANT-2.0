@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { CheckCircle2, Search, X } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { ArrowRight, BellRing, CheckCircle2, Search, X } from 'lucide-react';
 import AuthScreen from './components/AuthScreen';
 import AppShell from './components/AppShell';
 import LaSanteLogo from './components/LaSanteLogo';
@@ -188,6 +188,11 @@ export default function App() {
   const [selectedThreadToOpen, setSelectedThreadToOpen] = useState<string | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const [liveAlert, setLiveAlert] = useState<InternalNotification | null>(null);
+  const [snapshotsReady, setSnapshotsReady] = useState(false);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const notifBaselineReadyRef = useRef<boolean>(false);
+  const liveAlertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -195,6 +200,13 @@ export default function App() {
       setToast((prev) => (prev === message ? null : prev));
     }, 4200);
   };
+
+  useEffect(() => {
+    seenNotifIdsRef.current = new Set();
+    notifBaselineReadyRef.current = false;
+    setSnapshotsReady(false);
+    setLiveAlert(null);
+  }, [user?.uid]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -247,7 +259,9 @@ export default function App() {
       (updater) => {
         setState((prev) => updater(prev ?? createBlankAppState([])));
       },
-      undefined,
+      () => {
+        setSnapshotsReady(true);
+      },
       (freshProfile) => {
         if (freshProfile.active === false || isUserAccessExpired(freshProfile.accessExpiresAt)) {
           void logoutSession();
@@ -731,6 +745,21 @@ export default function App() {
       }. Subordinados reasignados: ${childPositions.length}.`
     );
 
+    const adminAlerts =
+      user.role !== ROLES.ADMIN_PLANIFICACION
+        ? dispatchBidirectionalAlerts({
+            recipients: getRealAdminRecipients(state.users, user.email),
+            category: 'validacion_org',
+            title: `Cargo eliminado por ${ROLE_META[user.role].shortLabel}: ${targetPos.code}`,
+            body: `${user.displayName} eliminó el cargo "${targetPos.title}" (${targetPos.code})${
+              linkedDC && shouldDeleteDC ? ` junto con su DC ${linkedDC.sgiCode}` : ''
+            }.`,
+            route: 'organigrama',
+            targetId: targetPos.gerenciaId,
+            actionLabel: 'Consultar Organigrama actualizado',
+          })
+        : { notifications: [], messages: [] };
+
     updateState((prev) => ({
       ...prev,
       positions: prev.positions
@@ -749,6 +778,8 @@ export default function App() {
         linkedDC && shouldDeleteDC
           ? prev.temporaryAccess.map((g) => (g.dcId === linkedDC.id ? { ...g, active: false } : g))
           : prev.temporaryAccess,
+      notifications: [...adminAlerts.notifications, ...prev.notifications],
+      messages: [...prev.messages, ...adminAlerts.messages],
       auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
     }));
 
@@ -872,6 +903,20 @@ export default function App() {
       }`
     );
 
+    const adminAlerts =
+      user && user.role !== ROLES.ADMIN_PLANIFICACION
+        ? dispatchBidirectionalAlerts({
+            recipients: getRealAdminRecipients(state.users, user.email),
+            category: 'validacion_dc',
+            title: `DC eliminada por ${ROLE_META[user.role].shortLabel}: ${targetDC.sgiCode}`,
+            body: `${user.displayName} eliminó "${targetDC.title}" (${targetDC.sgiCode} · ${targetDC.version}).${
+              affectedPositions.length > 0 ? ' El cargo volvió a estatus "DC faltante por crear".' : ''
+            }`,
+            route: 'descripciones',
+            actionLabel: 'Consultar Descripciones de Cargo',
+          })
+        : { notifications: [], messages: [] };
+
     updateState((prev) => ({
       ...prev,
       jobDescriptions: prev.jobDescriptions.filter((d) => d.id !== dcId),
@@ -881,6 +926,8 @@ export default function App() {
       temporaryAccess: prev.temporaryAccess.map((g) =>
         g.dcId === dcId ? { ...g, active: false } : g
       ),
+      notifications: [...adminAlerts.notifications, ...prev.notifications],
+      messages: [...prev.messages, ...adminAlerts.messages],
       auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
     }));
 
@@ -2097,6 +2144,55 @@ export default function App() {
     [notifications]
   );
 
+  // Feed en tiempo real de firmas, validaciones y acciones de otros roles para el Panel Principal
+  const recentAdminActivity = useMemo<InternalNotification[]>(() => {
+    if (!state || !user) return [];
+    const myEmail = user.email.trim().toLowerCase();
+    return state.notifications
+      .filter(
+        (n) =>
+          isNotificationForCurrentUser(n, user) &&
+          n.senderUid !== user.uid &&
+          n.senderEmail.trim().toLowerCase() !== myEmail &&
+          n.category !== 'mensaje'
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 12);
+  }, [state, user]);
+
+  // Alerta emergente en tiempo real cuando llega una nueva notificación de otro rol vía Firestore onSnapshot
+  useEffect(() => {
+    if (!state || !user || !snapshotsReady) return;
+    const myEmail = user.email.trim().toLowerCase();
+    const mine = state.notifications
+      .filter((n) => isNotificationForCurrentUser(n, user))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+    if (!notifBaselineReadyRef.current) {
+      mine.forEach((n) => seenNotifIdsRef.current.add(n.id));
+      notifBaselineReadyRef.current = true;
+      return;
+    }
+
+    const incoming = mine.find(
+      (n) =>
+        !seenNotifIdsRef.current.has(n.id) &&
+        !n.read &&
+        n.senderUid !== user.uid &&
+        n.senderEmail.trim().toLowerCase() !== myEmail
+    );
+
+    mine.forEach((n) => seenNotifIdsRef.current.add(n.id));
+
+    if (incoming) {
+      setLiveAlert(incoming);
+      if (liveAlertTimerRef.current) clearTimeout(liveAlertTimerRef.current);
+      liveAlertTimerRef.current = setTimeout(() => {
+        setLiveAlert((prev) => (prev?.id === incoming.id ? null : prev));
+      }, 14_000);
+    }
+  }, [state?.notifications, user, snapshotsReady]);
+
   const handleSaveSmartObjective = (obj: SmartObjective, isNew: boolean) => {
     const auditEntry = logAudit(
       isNew ? 'OBJETIVO_SMART_CREADO' : 'OBJETIVO_SMART_ACTUALIZADO',
@@ -2104,6 +2200,18 @@ export default function App() {
       obj.positionCode,
       `${obj.createdBy} ${isNew ? 'formuló' : 'actualizó'} el objetivo SMART "${obj.title}" para ${obj.positionTitle}.`
     );
+    const adminAlerts =
+      user && state && user.role !== ROLES.ADMIN_PLANIFICACION
+        ? dispatchBidirectionalAlerts({
+            recipients: getRealAdminRecipients(state.users, user.email),
+            category: 'sistema',
+            title: `Objetivo SMART ${isNew ? 'creado' : 'actualizado'} por ${ROLE_META[user.role].shortLabel}`,
+            body: `${user.displayName} ${isNew ? 'registró' : 'actualizó'} el objetivo "${obj.title}" para ${obj.positionTitle} (${obj.gerenciaName}).`,
+            route: 'objetivos-smart',
+            targetId: obj.id,
+            actionLabel: 'Consultar Objetivos SMART',
+          })
+        : { notifications: [], messages: [] };
     updateState((prev) => {
       void persistDocument('smartObjectives', obj.id, obj);
       const exists = prev.smartObjectives.some((o) => o.id === obj.id);
@@ -2112,12 +2220,14 @@ export default function App() {
         smartObjectives: exists
           ? prev.smartObjectives.map((o) => (o.id === obj.id ? obj : o))
           : [obj, ...prev.smartObjectives],
+        notifications: [...adminAlerts.notifications, ...prev.notifications],
+        messages: [...prev.messages, ...adminAlerts.messages],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
     showToast(
       isNew
-        ? `Objetivo SMART guardado para ${obj.positionTitle} y disponible para evaluación de Desempeño.`
+        ? `Objetivo SMART guardado para ${obj.positionTitle} y notificado en tiempo real.`
         : `Objetivo SMART actualizado (${obj.positionCode}).`
     );
   };
@@ -2131,10 +2241,23 @@ export default function App() {
       target?.positionCode ?? objectiveId,
       `Eliminó el objetivo SMART "${target?.title ?? ''}".`
     );
+    const adminAlerts =
+      user && user.role !== ROLES.ADMIN_PLANIFICACION
+        ? dispatchBidirectionalAlerts({
+            recipients: getRealAdminRecipients(state.users, user.email),
+            category: 'sistema',
+            title: `Objetivo SMART eliminado por ${ROLE_META[user.role].shortLabel}`,
+            body: `${user.displayName} eliminó el objetivo "${target?.title ?? objectiveId}" de ${target?.positionTitle ?? ''}.`,
+            route: 'objetivos-smart',
+            actionLabel: 'Consultar Objetivos SMART',
+          })
+        : { notifications: [], messages: [] };
     void deleteFirestoreDoc('smartObjectives', objectiveId);
     updateState((prev) => ({
       ...prev,
       smartObjectives: prev.smartObjectives.filter((o) => o.id !== objectiveId),
+      notifications: [...adminAlerts.notifications, ...prev.notifications],
+      messages: [...prev.messages, ...adminAlerts.messages],
       auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
     }));
     showToast('Objetivo SMART eliminado.');
@@ -2149,15 +2272,29 @@ export default function App() {
       target?.positionCode ?? objectiveId,
       `Evaluador IA SMART calificó "${target?.title ?? ''}" con ${evaluation.overallScore}/100 (${evaluation.qualityTier}).`
     );
+    const adminAlerts =
+      user && user.role !== ROLES.ADMIN_PLANIFICACION
+        ? dispatchBidirectionalAlerts({
+            recipients: getRealAdminRecipients(state.users, user.email),
+            category: 'sistema',
+            title: `Objetivo SMART evaluado (${evaluation.overallScore}/100 · ${evaluation.qualityTier})`,
+            body: `${user.displayName} evaluó el objetivo "${target?.title ?? ''}" de ${target?.positionTitle ?? ''} (${target?.gerenciaName ?? ''}).`,
+            route: 'objetivos-smart',
+            targetId: objectiveId,
+            actionLabel: 'Consultar evaluación SMART',
+          })
+        : { notifications: [], messages: [] };
     updateState((prev) => {
       const nextList = prev.smartObjectives.map((o) =>
         o.id === objectiveId ? { ...o, evaluation } : o
       );
       const updated = nextList.find((o) => o.id === objectiveId);
-      if (updated) void persistDocument('smartObjectives', objectiveId, updated);
+      if (updated) void updateFirestoreDoc('smartObjectives', objectiveId, { evaluation });
       return {
         ...prev,
         smartObjectives: nextList,
+        notifications: [...adminAlerts.notifications, ...prev.notifications],
+        messages: [...prev.messages, ...adminAlerts.messages],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
@@ -2446,8 +2583,13 @@ export default function App() {
           <DashboardModule
             state={state}
             permissions={permissions}
+            recentActivity={recentAdminActivity}
             onNavigate={handleNavigate}
             onOpenDC={handleOpenDC}
+            onOpenActionLink={(route, targetId, notifId) => {
+              if (notifId) handleMarkNotificationRead(notifId);
+              handleOpenActionLink(route, targetId);
+            }}
             onCreateDCForPosition={handleCreateDCForPosition}
           />
         )}
@@ -2564,7 +2706,55 @@ export default function App() {
         )}
       </AppShell>
 
-      {toast && (
+      {/* Alerta emergente en tiempo real al recibir firmas, validaciones o mensajes de otros roles */}
+      {liveAlert && (
+        <div
+          className="no-print ls-toast-in fixed top-20 right-4 z-85 w-[370px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-blue-200/90 bg-white shadow-2xl sm:right-6"
+          role="alert"
+          aria-live="assertive"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-[#F8FAFD] px-4 py-2.5">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-500/12 text-[#047857]">
+                <BellRing size={13} />
+              </span>
+              <span className="text-[11.5px] font-bold uppercase tracking-wide text-[#1E3A8A]">
+                Actualización en tiempo real
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLiveAlert(null)}
+              className="rounded-md p-1 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+              aria-label="Cerrar aviso"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[13.5px] font-bold text-slate-900">{liveAlert.title}</div>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">{liveAlert.body}</p>
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-500">
+                Por: {liveAlert.senderName}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  handleMarkNotificationRead(liveAlert.id);
+                  handleOpenActionLink(liveAlert.route, liveAlert.targetId);
+                  setLiveAlert(null);
+                }}
+                className="ls-btn inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 text-xs font-semibold text-white transition hover:bg-[#172554]"
+              >
+                Consultar ahora <ArrowRight size={12} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && !liveAlert && (
         <div
           className="no-print ls-toast-in fixed top-20 right-4 z-80 flex max-w-md items-center gap-2.5 rounded-xl border border-white/12 bg-[#0C1E3E] px-4 py-3 text-[13.5px] text-white shadow-xl sm:right-6"
           role="status"
