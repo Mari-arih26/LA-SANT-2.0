@@ -23,47 +23,47 @@ export const ROLES: Record<string, RoleId> = {
 export const ROLE_META: Record<RoleId, RoleMetadata> = {
   admin_planificacion: {
     id: 'admin_planificacion',
-    label: 'Administrador — Planificación, Compensación y Nómina',
+    label: 'Administrador · Planificación, Compensación y Nómina',
     shortLabel: 'Admin. Planificación',
-    badgeClass: 'bg-[#EFF6FF] text-[#1E3A8A] border-[#DBEAFE]',
+    badgeClass: 'bg-blue-500/10 text-[#1E3A8A] border-blue-200/90',
     description:
-      'Control integral de organigramas (P-G-GH-013), Descripciones de Cargo (E-G-GH-015#1), ofertas salariales, accesos temporales, sincronización IA y auditoría.',
+      'Control integral de organigramas (P-G-GH-013), Descripciones de Cargo (E-G-GH-015#1), ofertas salariales, accesos, nómina y auditoría.',
     defaultRoute: 'dashboard',
   },
   admin_captacion: {
     id: 'admin_captacion',
-    label: 'Administrador — Captación y Desempeño',
+    label: 'Administrador · Captación y Desempeño',
     shortLabel: 'Captación y Desempeño',
-    badgeClass: 'bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]',
+    badgeClass: 'bg-violet-500/10 text-[#6D28D9] border-violet-200/90',
     description:
-      'Consulta de solo lectura de DC vigentes, diseño de flyers corporativos de vacantes, oferta salarial aprobada y evaluación con IA de Objetivos SMART.',
+      'Consulta de solo lectura de DC vigentes, diseño de flyers corporativos, oferta salarial aprobada y evaluación con IA de Objetivos SMART.',
     defaultRoute: 'captacion',
   },
   gerente_area: {
     id: 'gerente_area',
     label: 'Gerente de Área',
     shortLabel: 'Gerente de Área',
-    badgeClass: 'bg-[#ECFDF5] text-[#047857] border-[#D1FAE5]',
+    badgeClass: 'bg-emerald-500/10 text-[#047857] border-emerald-200/90',
     description:
-      'Revisión y firma del organigrama de su gerencia, edición de DC bajo permiso temporal vigente y formulación de Objetivos SMART para los cargos de su equipo.',
+      'Revisión y firma del organigrama de su gerencia, edición de DC bajo permiso temporal vigente y formulación de Objetivos SMART.',
     defaultRoute: 'organigrama',
   },
   colaborador: {
     id: 'colaborador',
     label: 'Colaborador (Acceso Temporal de Firma)',
     shortLabel: 'Colaborador',
-    badgeClass: 'bg-[#FEF3C7] text-[#B45309] border-amber-200',
+    badgeClass: 'bg-amber-500/10 text-[#B45309] border-amber-200/90',
     description:
-      'Acceso restringido únicamente a su Descripción de Cargo asignada para lectura y registro de firma digital en el recuadro "Ocupante".',
+      'Acceso restringido a su Descripción de Cargo asignada para lectura, firma digital y comunicación interna con Gestión Humana.',
     defaultRoute: 'mi-dc',
   },
   auditor_sgc: {
     id: 'auditor_sgc',
     label: 'Auditor de Sistemas de Gestión (SGC / SGI)',
     shortLabel: 'Auditor SGC/SGI',
-    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+    badgeClass: 'bg-violet-500/10 text-[#6D28D9] border-violet-200/90',
     description:
-      'Auditoría de solo lectura de vigencias, codificación P-G-GH-013 / P-G-GH-015, validaciones y cumplimiento de firmas. Sin permisos de edición ni descarga.',
+      'Auditoría temporal de solo lectura de vigencias, codificación P-G-GH-013 / P-G-GH-015, validaciones y emisión de informes de resultados.',
     defaultRoute: 'auditoria',
   },
 };
@@ -127,6 +127,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
       'descripciones',
       'objetivos-smart',
       'captacion',
+      'mensajeria',
       'sincronizacion-ia',
       'accesos-temporales',
       'repositorios',
@@ -153,7 +154,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canEvaluateSmartObjectives: true,
   },
   admin_captacion: {
-    modules: ['captacion', 'descripciones', 'objetivos-smart'],
+    modules: ['captacion', 'descripciones', 'objetivos-smart', 'mensajeria'],
     canViewCI: false,
     canViewSalary: true,
     canEditSalary: false,
@@ -175,7 +176,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canEvaluateSmartObjectives: true,
   },
   gerente_area: {
-    modules: ['organigrama', 'descripciones', 'objetivos-smart', 'repositorios'],
+    modules: ['organigrama', 'descripciones', 'objetivos-smart', 'mensajeria', 'repositorios'],
     canViewCI: true,
     canViewSalary: false,
     canEditSalary: false,
@@ -197,7 +198,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canEvaluateSmartObjectives: false,
   },
   colaborador: {
-    modules: ['mi-dc'],
+    modules: ['mi-dc', 'mensajeria'],
     canViewCI: false,
     canViewSalary: false,
     canEditSalary: false,
@@ -219,7 +220,7 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
     canEvaluateSmartObjectives: false,
   },
   auditor_sgc: {
-    modules: ['auditoria', 'dashboard', 'organigrama', 'descripciones', 'repositorios'],
+    modules: ['auditoria', 'dashboard', 'organigrama', 'descripciones', 'mensajeria', 'repositorios'],
     canViewCI: false,
     canViewSalary: false,
     canEditSalary: false,
@@ -244,6 +245,16 @@ export const PERMISSIONS: Record<RoleId, RolePermissions> = {
 
 export function getPermissions(role: RoleId): RolePermissions {
   return PERMISSIONS[role] ?? PERMISSIONS.colaborador;
+}
+
+export function isUserAccessExpired(
+  accessExpiresAt?: string | null,
+  now: Date = new Date()
+): boolean {
+  if (!accessExpiresAt) return false;
+  const ts = new Date(accessExpiresAt).getTime();
+  if (Number.isNaN(ts)) return false;
+  return ts <= now.getTime();
 }
 
 export function isGrantActive(grant: TemporaryAccessGrant | null | undefined, now: Date = new Date()): boolean {

@@ -17,6 +17,7 @@ export type ModuleRoute =
   | 'descripciones'
   | 'objetivos-smart'
   | 'mi-dc'
+  | 'mensajeria'
   | 'sincronizacion-ia'
   | 'accesos-temporales'
   | 'repositorios'
@@ -87,6 +88,9 @@ export interface UserProfile {
   ci?: string;
   emailVerified: boolean;
   active?: boolean;
+  userType?: 'interno' | 'externo';
+  externalOrganization?: string;
+  accessExpiresAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
   lastLoginAt?: string;
@@ -395,7 +399,86 @@ export interface NewUserAccountInput {
   employeeId?: string;
   positionId?: string;
   sede?: string;
+  userType?: 'interno' | 'externo';
+  externalOrganization?: string;
+  accessExpiresAt?: string | null;
   sendResetEmail?: boolean;
+}
+
+export interface ActiveAuditSession {
+  id: string;
+  active: boolean;
+  auditorUid: string;
+  auditorName: string;
+  auditorEmail: string;
+  auditorOrg?: string;
+  startedAt: string;
+  endedAt?: string | null;
+  scopeNote?: string;
+}
+
+export type AuditReportStatus =
+  | 'Conforme'
+  | 'Conforme con observaciones'
+  | 'No conformidad menor'
+  | 'No conformidad mayor';
+
+export interface AuditReport {
+  id: string;
+  code: string;
+  title: string;
+  auditType: 'Interna' | 'Externa';
+  auditDate: string;
+  submittedAt: string;
+  auditorUid: string;
+  auditorName: string;
+  auditorEmail: string;
+  auditorOrg?: string;
+  scope: string;
+  findings: string;
+  observations: string;
+  recommendations: string;
+  status: AuditReportStatus;
+}
+
+export type NotificationCategory =
+  | 'validacion_dc'
+  | 'validacion_org'
+  | 'firma_dc'
+  | 'auditoria'
+  | 'mensaje'
+  | 'sistema';
+
+export interface InternalNotification {
+  id: string;
+  recipientEmail: string; // email específico o 'ROLE:admin_planificacion'
+  recipientRole?: RoleId;
+  senderName: string;
+  senderEmail: string;
+  senderRole: RoleId;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  route: ModuleRoute;
+  targetId?: string;
+  createdAt: string;
+  read: boolean;
+}
+
+export interface InternalMessage {
+  id: string;
+  threadId: string;
+  senderUid: string;
+  senderName: string;
+  senderEmail: string;
+  senderRole: RoleId;
+  recipientEmail: string;
+  recipientName: string;
+  recipientRole?: RoleId;
+  subject?: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
 }
 
 export interface AppState {
@@ -409,6 +492,10 @@ export interface AppState {
   orgChartHistory: OrgChartHistoryItem[];
   dcHistory: DCHistoryItem[];
   auditLogs: AuditLogEntry[];
+  activeAudit: ActiveAuditSession | null;
+  auditReports: AuditReport[];
+  notifications: InternalNotification[];
+  messages: InternalMessage[];
 }
 
 export interface KpiSummary {
@@ -435,6 +522,10 @@ export interface AppNotification {
   description: string;
   route: ModuleRoute;
   dcId?: string;
+  createdAt?: string;
+  read?: boolean;
+  persistedId?: string;
+  category?: NotificationCategory;
 }
 
 export interface AIDraftResult {
@@ -476,14 +567,30 @@ export interface NormalizedEmployeeRow {
   nivelEduc: string;
   profesion: string;
   email: string;
+  isVacancyRow?: boolean;
+  reportsToCode?: string;
+}
+
+export interface FilledVacancyRecord {
+  positionId: string;
+  positionCode: string;
+  positionTitle: string;
+  gerenciaId: string;
+  gerenciaName: string;
+  employee: Employee;
+  dcId: string | null;
+  dcStatusLabel: string;
 }
 
 export interface AIReconciliationResult {
   totalRowsParsed: number;
   touchedGerenciaIds: string[];
+  newGerenciasToCreate: Gerencia[];
   newPositionsToCreate: Position[];
+  newDCsToCreate: JobDescription[];
   newHires: Employee[];
   updatedEmployees: Employee[];
   departedEmployees: Employee[];
   vacanciesDetected: Position[];
+  filledVacancies: FilledVacancyRecord[];
 }

@@ -6,11 +6,12 @@
  */
 
 import * as XLSX from 'xlsx';
-import { normalizeNivelLLS, OFFICIAL_UNIT_ACRONYMS, SGI_VERBS_BY_LEVEL } from '../utils/rbac';
+import { DC_STATUSES, normalizeNivelLLS, OFFICIAL_UNIT_ACRONYMS, SGI_VERBS_BY_LEVEL } from '../utils/rbac';
 import type {
   AIDraftResult,
   AIReconciliationResult,
   Employee,
+  FilledVacancyRecord,
   FinalidadItem,
   Gerencia,
   JobDescription,
@@ -407,7 +408,7 @@ export function normalizeRawEmployeeRows(
       };
 
       const tipoNomina = getVal('tiponomina', 'nomina') || 'EMPLEADOS';
-      const direccion = getVal('direccion', 'gerencia', 'area', 'unidad');
+      const direccion = getVal('direccion', 'gerencia', 'area', 'unidad') || 'GERENCIA GENERAL';
       const gerenciaDpto = getVal('gerenciadpto', 'departamento', 'dpto', 'subarea');
       const ficha = getVal('ficha', 'codigoempleado', 'nroempleado');
       const nacionalidad = getVal('nacionalidad', 'nac') || 'V';
@@ -419,12 +420,24 @@ export function normalizeRawEmployeeRows(
           ? rawCi
           : `${nacionalidad}-${rawCi}`
         : '';
-      const fullName = getVal('nombresyapellidos', 'nombrecompleto', 'colaborador', 'nombre', 'fullname');
+      const rawName = getVal('nombresyapellidos', 'nombrecompleto', 'colaborador', 'nombre', 'fullname');
+      const rawStatus = getVal('estatus', 'estado', 'ocupacion', 'condicion').toUpperCase();
+      const upperName = rawName.toUpperCase();
+      const isVacancyRow =
+        !rawName ||
+        upperName === 'VACANTE' ||
+        upperName.includes('VACANTE') ||
+        upperName === 'POR CUBRIR' ||
+        upperName === 'SIN OCUPANTE' ||
+        rawStatus === 'VACANTE';
+
+      const fullName = isVacancyRow ? '' : rawName;
       const { fechaIngreso, hireYear } = parseFechaIngreso(
         getVal('fechaingr', 'fechaingreso', 'anioingreso', 'ingreso')
       );
       const positionCode = getVal('codigocargo', 'codigo', 'codigodc').toUpperCase();
       const positionTitle = getVal('cargo', 'titulocargo', 'puesto', 'position');
+      const reportsToCode = getVal('reportaa', 'codigojefe', 'codigopadre', 'jefe').toUpperCase();
       const bandaSG = getVal('nivelesbandasg', 'bandasg', 'banda');
       const rawNivelLLS = getVal('nivellls', 'nivel', 'nivelcargo', 'level');
       const level = normalizeNivelLLS(rawNivelLLS);
@@ -441,8 +454,9 @@ export function normalizeRawEmployeeRows(
         .replace(/[^a-z\s]/g, '')
         .trim()
         .split(/\s+/);
-      const autoEmail =
-        slug.length >= 2
+      const autoEmail = isVacancyRow
+        ? ''
+        : slug.length >= 2
           ? `${slug[0][0]}.${slug[slug.length - 1]}@lasante.com.ve`
           : `${slug[0] || 'colaborador'}@lasante.com.ve`;
 
@@ -450,9 +464,9 @@ export function normalizeRawEmployeeRows(
         tipoNomina,
         direccion,
         gerenciaDpto,
-        ficha,
+        ficha: isVacancyRow ? '' : ficha,
         nacionalidad,
-        ci,
+        ci: isVacancyRow ? '' : ci,
         fullName,
         fechaIngreso,
         hireYear,
@@ -467,19 +481,82 @@ export function normalizeRawEmployeeRows(
         localidad,
         nivelEduc,
         profesion,
-        email: (rawEmail || autoEmail).toLowerCase(),
+        email: isVacancyRow ? '' : (rawEmail || autoEmail).toLowerCase(),
+        isVacancyRow,
+        reportsToCode: reportsToCode || undefined,
       };
     })
-    .filter((r) => Boolean(r.fullName && (r.positionCode || r.positionTitle)));
+    .filter((r) => Boolean(r.positionCode || r.positionTitle));
 }
 
-function matchGerenciaFromLibro6(direccion: string, gerencias: Gerencia[]): Gerencia {
-  const q = direccion
+const KNOWN_GERENCIA_CATALOG: Array<{
+  id: string;
+  sigla: string;
+  name: string;
+  matchKeys: string[];
+}> = [
+  {
+    id: 'ger-ggcr',
+    sigla: 'GGCR',
+    name: 'Gerencia de Gestión de la Calidad y Asuntos Regulatorios',
+    matchKeys: ['calidad', 'regulat', 'ggcr'],
+  },
+  {
+    id: 'ger-gope',
+    sigla: 'GOPE',
+    name: 'Gerencia de Operaciones',
+    matchKeys: ['operacion', 'produccion', 'planta', 'gope'],
+  },
+  {
+    id: 'ger-gcc',
+    sigla: 'GCC',
+    name: 'Gerencia de Cadena Comercial',
+    matchKeys: ['comercial', 'venta', 'cadena', 'gcc'],
+  },
+  {
+    id: 'ger-ggh',
+    sigla: 'GGH',
+    name: 'Gerencia de Gestión Humana',
+    matchKeys: ['humana', 'talento', 'nomina', 'ggh'],
+  },
+  {
+    id: 'ger-gfti',
+    sigla: 'GFTI',
+    name: 'Gerencia de Finanzas y TI',
+    matchKeys: ['finanza', 'tecnologia', 'gfti', 'administracion'],
+  },
+  {
+    id: 'ger-gcima',
+    sigla: 'GCIMA',
+    name: 'Gerencia de Comunicaciones Institucionales y Marketing',
+    matchKeys: ['institucional', 'market', 'gcima'],
+  },
+  {
+    id: 'ger-gci',
+    sigla: 'GCI',
+    name: 'Gerencia de Calidad e Innovación',
+    matchKeys: ['innovacion', 'gci'],
+  },
+  {
+    id: 'ger-gg',
+    sigla: 'GG',
+    name: 'Gerencia General',
+    matchKeys: ['general', 'presidencia', 'gg'],
+  },
+];
+
+function resolveOrCreateGerencia(
+  direccion: string,
+  allGerencias: Gerencia[],
+  newGerenciasToCreate: Gerencia[]
+): Gerencia {
+  const cleanDir = (direccion || 'Gerencia General').trim();
+  const q = cleanDir
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 
-  const exact = gerencias.find((g) => {
+  const existing = allGerencias.find((g) => {
     const dir = g.direccionLibro6
       .toLowerCase()
       .normalize('NFD')
@@ -488,21 +565,70 @@ function matchGerenciaFromLibro6(direccion: string, gerencias: Gerencia[]): Gere
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
-    return (dir && (q === dir || q.includes(dir) || dir.includes(q))) || (q && nm.includes(q));
+    const sg = g.sigla.toLowerCase();
+    return (
+      (dir && (q === dir || q.includes(dir) || dir.includes(q))) ||
+      (nm && (q === nm || nm.includes(q) || q.includes(nm))) ||
+      q === sg
+    );
   });
-  if (exact) return exact;
-  if (q.includes('calidad') || q.includes('regulat')) return gerencias.find((g) => g.id === 'ger-ggcr') ?? gerencias[0];
-  if (q.includes('operacion') || q.includes('produccion')) return gerencias.find((g) => g.id === 'ger-gope') ?? gerencias[0];
-  if (q.includes('comercial') || q.includes('venta')) return gerencias.find((g) => g.id === 'ger-gcc') ?? gerencias[0];
-  if (q.includes('institucional') || q.includes('market')) return gerencias.find((g) => g.id === 'ger-gcima') ?? gerencias[0];
-  if (q.includes('innovacion')) return gerencias.find((g) => g.id === 'ger-gci') ?? gerencias[0];
-  if (q.includes('finanza') || q.includes('ti') || q.includes('tecnologia')) return gerencias.find((g) => g.id === 'ger-gfti') ?? gerencias[0];
-  if (q.includes('humana') || q.includes('talento')) return gerencias.find((g) => g.id === 'ger-ggh') ?? gerencias[0];
-  return gerencias.find((g) => g.id === 'ger-gg') ?? gerencias[0];
+  if (existing) return existing;
+
+  const catalogHit = KNOWN_GERENCIA_CATALOG.find((c) =>
+    c.matchKeys.some((k) => q.includes(k))
+  );
+  if (catalogHit) {
+    const existingById = allGerencias.find((g) => g.id === catalogHit.id);
+    if (existingById) return existingById;
+  }
+
+  const sigla =
+    catalogHit?.sigla ??
+    (cleanDir
+      .toUpperCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Z\s]/g, '')
+      .split(/\s+/)
+      .filter((w) => !['DE', 'LA', 'EL', 'Y', 'DEL'].includes(w))
+      .map((w) => w[0])
+      .join('')
+      .slice(0, 5) || 'GER');
+
+  const id = catalogHit?.id ?? `ger-${sigla.toLowerCase()}`;
+  const name = catalogHit?.name ?? cleanDir;
+  const today = new Date().toISOString().slice(0, 10);
+  const created: Gerencia = {
+    id,
+    sigla,
+    code: `O-GG-${sigla}`,
+    fullCode: `O-GG-${sigla}-v.1`,
+    footerCode: `E-O-${sigla}-v.1-p1v.0`,
+    name,
+    direccionLibro6: cleanDir.toUpperCase(),
+    sede: 'PLANTA BOLEITA · Caracas',
+    version: 'v.1',
+    effectiveDate: today,
+    lastUpdated: new Date().toISOString(),
+    status: 'Pendiente validación gerencial',
+    managerName: 'Por asignar',
+    managerEmail: `gerencia.${sigla.toLowerCase()}@lasante.com.ve`,
+    managerValidation: {
+      validated: false,
+      validatedBy: null,
+      validatedAt: null,
+      signatureDataUrl: null,
+      verificationHash: null,
+    },
+    ghApproval: { approved: false, approvedBy: null, approvedAt: null },
+  };
+  allGerencias.push(created);
+  newGerenciasToCreate.push(created);
+  return created;
 }
 
 function generateOfficialDCCode(gerenciaId: string, deptName: string, title: string): string {
-  const unit = OFFICIAL_UNIT_ACRONYMS[gerenciaId] ?? 'GG';
+  const unit = OFFICIAL_UNIT_ACRONYMS[gerenciaId] ?? gerenciaId.replace('ger-', '').toUpperCase();
   const areaClean =
     (deptName || unit)
       .toUpperCase()
@@ -528,33 +654,145 @@ function generateOfficialDCCode(gerenciaId: string, deptName: string, title: str
   return `DC-${unit}-${areaClean}-${roleClean}`;
 }
 
+const LEVEL_RANK: Record<PositionLevel, number> = {
+  'Comité ejecutivo': 0,
+  'Grupo gerencial': 1,
+  'Coordinador/Supervisor': 2,
+  Especialista: 3,
+  Administrativo: 4,
+  Operativo: 5,
+};
+
+function buildInitialDCForPosition(
+  pos: Position,
+  ger: Gerencia,
+  reportsToTitle: string,
+  hasOccupant: boolean
+): JobDescription {
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  const sgiCode = pos.code.startsWith('DC-') ? pos.code : `DC-${ger.sigla}-${pos.code}`;
+  return {
+    id: `dc-${pos.id}`,
+    formatCode: 'E – G – GH – 015#1 v.1',
+    procedureCode: 'P-G-GH-015 v.4',
+    sgiCode,
+    positionId: pos.id,
+    positionCode: pos.code,
+    title: pos.title,
+    suplente: 'Por definir',
+    gerenciaId: ger.id,
+    gerenciaName: ger.name,
+    department: pos.department,
+    sede: pos.sede === 'PLANTA BOLEITA' ? 'Caracas · Planta Boleíta' : pos.sede,
+    level: pos.level,
+    reportsTo: reportsToTitle,
+    version: 'v.1',
+    status: hasOccupant ? DC_STATUSES.PENDIENTE_FIRMA : DC_STATUSES.NUEVA,
+    createdAt: today,
+    updatedAt: now,
+    validatedAt: null,
+    validatedBy: null,
+    elaboratedBy: 'Planificación, Compensación y Nómina (Carga de Nómina)',
+    purpose: `Ejecutar y controlar las funciones técnicas y administrativas propias del cargo ${pos.title} dentro de ${ger.name}, asegurando el cumplimiento de los estándares de calidad farmacéutica y del Sistema de Gestión de la Información (SGI).`,
+    finalidades: [
+      {
+        accionFuncion: `Cumplir con los procedimientos y controles establecidos para ${pos.department || pos.title} conforme al SGI vigente.`,
+        resultado: 'Garantizar continuidad operativa, trazabilidad y cumplimiento regulatorio BPM / ISO 9001.',
+      },
+      {
+        accionFuncion: 'Mantener registros actualizados y reportar indicadores clave de gestión a la línea supervisoria.',
+        resultado: 'Respaldar la toma de decisiones oportuna y la conformidad en auditorías internas y externas.',
+      },
+    ],
+    naturalezaAlcance: {
+      entorno: `Laboratorios La Santé C.A. (${ger.name} · ${pos.department}).`,
+      actividades: `Ejecución de rutinas técnicas de ${pos.title}, control documental SGI y seguimiento de metas del área.`,
+      autoridadAutonomia: 'Regulado por políticas internas de Laboratorios La Santé, normas BPM/ISO 9001 y lineamientos de su supervisor inmediato.',
+      dimension: 'Impacto directo en la calidad y oportunidad de los entregables del departamento.',
+      organizacion: pos.level === 'Grupo gerencial' || pos.level === 'Coordinador/Supervisor' ? `Equipo adscrito a ${pos.department}.` : 'No Aplica.',
+      otrosRoles: 'Participación en auditorías SGC y comités técnicos de mejora continua cuando sea requerido.',
+    },
+    relaciones: {
+      internas: 'Gestión Humana, Aseguramiento de la Calidad y áreas operativas relacionadas.',
+      externas: 'Proveedores técnicos autorizados o entes externos según alcance del cargo.',
+    },
+    perfil: {
+      nivelEducativo: pos.level === 'Operativo' ? 'Bachiller Técnico o TSU.' : 'Profesional Universitario en carrera afín al área.',
+      experiencia: pos.level === 'Grupo gerencial' ? '5+ años en industria farmacéutica.' : '2 a 4 años de experiencia comprobable en cargos similares.',
+      conocimientos: 'Normas BPM, ISO 9001, SGI, herramientas ofimáticas e indicadores de gestión.',
+      habilidades: 'Análisis, trabajo en equipo, orientación a la calidad, comunicación efectiva y organización.',
+    },
+    managerValidation: {
+      validated: false,
+      validatedBy: null,
+      validatedAt: null,
+      signatureDataUrl: null,
+    },
+    collaboratorSignatures: [],
+    managerChangeLogs: [],
+  };
+}
+
 export function reconcileEmployeeDatabase(
   normalizedRows: NormalizedEmployeeRow[],
-  { gerencias, positions, employees }: { gerencias: Gerencia[]; positions: Position[]; employees: Employee[] }
+  {
+    gerencias,
+    positions,
+    employees,
+    jobDescriptions = [],
+  }: {
+    gerencias: Gerencia[];
+    positions: Position[];
+    employees: Employee[];
+    jobDescriptions?: JobDescription[];
+  }
 ): AIReconciliationResult {
+  const allGerencias = [...gerencias];
+  const newGerenciasToCreate: Gerencia[] = [];
+
   const posByCode = new Map(positions.map((p) => [p.code.toUpperCase(), p]));
   const posByTitle = new Map(
     positions.map((p) => [
-      p.title
+      `${p.gerenciaId}:${p.title
         .toLowerCase()
         .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, ''),
+        .replace(/[\u0300-\u036f]/g, '')}`,
       p,
     ])
   );
+  const prevOccCountByPosId = new Map<string, number>();
+  for (const e of employees) {
+    prevOccCountByPosId.set(e.positionId, (prevOccCountByPosId.get(e.positionId) ?? 0) + 1);
+  }
+
   const empByFicha = new Map(employees.filter((e) => e.ficha).map((e) => [String(e.ficha), e]));
   const empByEmail = new Map(employees.map((e) => [e.email.toLowerCase(), e]));
   const empByCi = new Map(employees.map((e) => [e.ci.replace(/[^0-9]/g, ''), e]));
 
   const newPositionsToCreate: Position[] = [];
+  const newDCsToCreate: JobDescription[] = [];
   const newPositionMap = new Map<string, Position>();
   const newHires: Employee[] = [];
   const updatedEmployees: Employee[] = [];
+  const filledVacancies: FilledVacancyRecord[] = [];
   const touchedGerenciaIds = new Set<string>();
   const seenEmpIds = new Set<string>();
+  const reportsToByPosId = new Map<string, string>();
+  const nowBase = Date.now();
+  let seq = 1;
 
-  for (const row of normalizedRows) {
-    const matchedGerencia = matchGerenciaFromLibro6(row.direccion || row.gerenciaDpto, gerencias);
+  // Ordenar filas de mayor a menor nivel para que los jefes existan antes que sus subordinados
+  const sortedRows = [...normalizedRows].sort(
+    (a, b) => (LEVEL_RANK[a.level] ?? 3) - (LEVEL_RANK[b.level] ?? 3)
+  );
+
+  for (const row of sortedRows) {
+    const matchedGerencia = resolveOrCreateGerencia(
+      row.direccion || row.gerenciaDpto,
+      allGerencias,
+      newGerenciasToCreate
+    );
     touchedGerenciaIds.add(matchedGerencia.id);
 
     const normTitle = row.positionTitle
@@ -564,48 +802,94 @@ export function reconcileEmployeeDatabase(
 
     let matchedPos =
       (row.positionCode ? posByCode.get(row.positionCode) : undefined) ??
-      posByTitle.get(normTitle) ??
+      posByTitle.get(`${matchedGerencia.id}:${normTitle}`) ??
       newPositionMap.get(`${matchedGerencia.id}:${normTitle}`);
 
+    const isExistingPos = Boolean(matchedPos);
+
     if (!matchedPos) {
-      const code = row.positionCode || generateOfficialDCCode(matchedGerencia.id, row.gerenciaDpto, row.positionTitle);
-      const gerRoot =
-        positions.find((p) => p.gerenciaId === matchedGerencia.id && p.level === 'Grupo gerencial') ??
-        positions.find((p) => p.gerenciaId === matchedGerencia.id);
+      const code =
+        row.positionCode ||
+        generateOfficialDCCode(matchedGerencia.id, row.gerenciaDpto, row.positionTitle);
+      const posId = `pos-${nowBase}-${seq++}`;
+
+      // Buscar nodo superior dentro de la misma gerencia
+      const gerPositions = [...positions, ...newPositionsToCreate].filter(
+        (p) => p.gerenciaId === matchedGerencia.id
+      );
+      const explicitParent = row.reportsToCode
+        ? gerPositions.find((p) => p.code.toUpperCase() === row.reportsToCode) ??
+          posByCode.get(row.reportsToCode)
+        : undefined;
+      const inferredParent =
+        explicitParent ??
+        gerPositions.find((p) => LEVEL_RANK[p.level] < LEVEL_RANK[row.level]) ??
+        gerPositions[0] ??
+        null;
+
       matchedPos = {
-        id: `pos-ai-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+        id: posId,
         code,
-        title: row.positionTitle || `Nuevo Cargo ${code}`,
+        title: row.positionTitle || `Cargo ${code}`,
         gerenciaId: matchedGerencia.id,
         department: row.gerenciaDpto || matchedGerencia.name.replace('Gerencia de ', ''),
         sede: row.localidad || 'PLANTA BOLEITA',
         level: row.level,
         bandaSG: row.bandaSG || '6',
-        parentId: gerRoot ? gerRoot.id : null,
+        parentId: inferredParent ? inferredParent.id : null,
         isAdvisory: false,
         headcountBudget: 1,
-        dcId: null,
+        dcId: `dc-${posId}`,
         salaryOffer: {
           currency: 'USD',
-          min: 1100,
-          max: 1500,
-          packageNotes: `Banda SG ${row.bandaSG || 'N/A'} — Pendiente validación salarial por Planificación y Compensación.`,
+          min: row.level === 'Grupo gerencial' ? 2800 : row.level === 'Coordinador/Supervisor' ? 1800 : 1200,
+          max: row.level === 'Grupo gerencial' ? 3600 : row.level === 'Coordinador/Supervisor' ? 2400 : 1650,
+          packageNotes: `Banda SG ${row.bandaSG || 'N/A'} · Por confirmar por Planificación y Compensación.`,
         },
       };
+
+      const initialDC = buildInitialDCForPosition(
+        matchedPos,
+        matchedGerencia,
+        inferredParent?.title ?? matchedGerencia.name,
+        !row.isVacancyRow
+      );
       newPositionsToCreate.push(matchedPos);
+      newDCsToCreate.push(initialDC);
+      posByCode.set(code.toUpperCase(), matchedPos);
       newPositionMap.set(`${matchedGerencia.id}:${normTitle}`, matchedPos);
+      if (row.reportsToCode) {
+        reportsToByPosId.set(matchedPos.id, row.reportsToCode);
+      }
+    }
+
+    // Si es fila explícita de VACANTE, no creamos ocupante (la caja queda en el organigrama con 0 ocupantes)
+    if (row.isVacancyRow || !row.fullName) {
+      continue;
+    }
+
+    // Actualizar gerente de la gerencia si este colaborador es Grupo Gerencial / Comité Ejecutivo y la gerencia tenía "Por asignar"
+    if (
+      (row.level === 'Grupo gerencial' || row.level === 'Comité ejecutivo') &&
+      matchedGerencia.managerName === 'Por asignar'
+    ) {
+      matchedGerencia.managerName = row.fullName;
+      matchedGerencia.managerEmail = row.email;
     }
 
     const ciDigits = row.ci.replace(/[^0-9]/g, '');
     const existingEmp =
       (row.ficha ? empByFicha.get(String(row.ficha)) : undefined) ??
-      empByEmail.get(row.email.toLowerCase()) ??
+      (row.email ? empByEmail.get(row.email.toLowerCase()) : undefined) ??
       (ciDigits ? empByCi.get(ciDigits) : undefined);
 
+    const wasPreviouslyVacant =
+      isExistingPos && (prevOccCountByPosId.get(matchedPos.id) ?? 0) === 0;
+
     if (!existingEmp) {
-      newHires.push({
-        id: `emp-ai-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
-        ficha: row.ficha || `200000${Math.floor(2000 + Math.random() * 7999)}`,
+      const createdEmp: Employee = {
+        id: `emp-${nowBase}-${seq++}`,
+        ficha: row.ficha || `2000${seq}`,
         tipoNomina: row.tipoNomina,
         positionId: matchedPos.id,
         positionCode: matchedPos.code,
@@ -623,16 +907,36 @@ export function reconcileEmployeeDatabase(
         ceco: row.ceco,
         descripcionCeco: row.descripcionCeco,
         localidad: row.localidad,
+        sede: row.localidad,
         nivelEduc: row.nivelEduc,
         profesion: row.profesion,
         dcSigned: false,
         dcSignedAt: null,
-      });
+      };
+      newHires.push(createdEmp);
+
+      if (wasPreviouslyVacant) {
+        const linkedDc =
+          jobDescriptions.find((d) => d.id === matchedPos?.dcId || d.positionId === matchedPos?.id) ??
+          newDCsToCreate.find((d) => d.positionId === matchedPos?.id);
+        filledVacancies.push({
+          positionId: matchedPos.id,
+          positionCode: matchedPos.code,
+          positionTitle: matchedPos.title,
+          gerenciaId: matchedGerencia.id,
+          gerenciaName: matchedGerencia.name,
+          employee: createdEmp,
+          dcId: linkedDc?.id ?? matchedPos.dcId ?? null,
+          dcStatusLabel: 'Pendiente por firma del colaborador',
+        });
+      }
     } else {
       seenEmpIds.add(existingEmp.id);
-      updatedEmployees.push({
+      const updatedEmp: Employee = {
         ...existingEmp,
         positionId: matchedPos.id,
+        positionCode: matchedPos.code,
+        positionTitle: matchedPos.title,
         gerenciaId: matchedGerencia.id,
         gerenciaDpto: row.gerenciaDpto || existingEmp.gerenciaDpto,
         fullName: row.fullName,
@@ -643,7 +947,35 @@ export function reconcileEmployeeDatabase(
         ceco: row.ceco || existingEmp.ceco,
         descripcionCeco: row.descripcionCeco || existingEmp.descripcionCeco,
         movedPosition: existingEmp.positionId !== matchedPos.id,
-      });
+      };
+      updatedEmployees.push(updatedEmp);
+
+      if (wasPreviouslyVacant) {
+        const linkedDc = jobDescriptions.find(
+          (d) => d.id === matchedPos?.dcId || d.positionId === matchedPos?.id
+        );
+        filledVacancies.push({
+          positionId: matchedPos.id,
+          positionCode: matchedPos.code,
+          positionTitle: matchedPos.title,
+          gerenciaId: matchedGerencia.id,
+          gerenciaName: matchedGerencia.name,
+          employee: updatedEmp,
+          dcId: linkedDc?.id ?? matchedPos.dcId ?? null,
+          dcStatusLabel: 'Pendiente por firma del colaborador',
+        });
+      }
+    }
+  }
+
+  // Segunda pasada para resolver parentId explícitos si aparecieron en orden distinto
+  for (const pos of newPositionsToCreate) {
+    const targetParentCode = reportsToByPosId.get(pos.id);
+    if (targetParentCode) {
+      const parentObj = posByCode.get(targetParentCode);
+      if (parentObj && parentObj.id !== pos.id) {
+        pos.parentId = parentObj.id;
+      }
     }
   }
 
@@ -666,11 +998,14 @@ export function reconcileEmployeeDatabase(
   return {
     totalRowsParsed: normalizedRows.length,
     touchedGerenciaIds: Array.from(touchedGerenciaIds),
+    newGerenciasToCreate,
     newPositionsToCreate,
+    newDCsToCreate,
     newHires,
     updatedEmployees,
     departedEmployees,
     vacanciesDetected,
+    filledVacancies,
   };
 }
 
