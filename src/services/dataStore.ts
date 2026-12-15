@@ -17,6 +17,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   setDoc,
   updateDoc,
   deleteDoc,
@@ -25,6 +26,8 @@ import {
   query,
   where,
   limit,
+  type Query,
+  type DocumentData,
 } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured, getSecondaryAuth } from '../firebase/config';
 import { isUserAccessExpired, ROLE_META } from '../utils/rbac';
@@ -527,6 +530,7 @@ export async function updateUserAccessProfile(
       | 'role'
       | 'gerenciaId'
       | 'employeeId'
+      | 'positionId'
       | 'sede'
       | 'active'
       | 'userType'
@@ -619,6 +623,343 @@ export async function loadAllCollections(): Promise<AppState> {
   return {
     ...(loaded as unknown as Omit<AppState, 'activeAudit'>),
     activeAudit,
+  };
+}
+
+/**
+ * Suscripción en tiempo real (`onSnapshot`) estrictamente acotada por rol y `firestore.rules`.
+ * Evita errores `permission-denied` en consultas no filtradas y sincroniza al instante
+ * cambios entre Administrador, Gerente de Área, Colaborador, Captación y Auditor.
+ */
+export function subscribeToRoleCollections(
+  user: UserProfile,
+  onStateChange: (updater: (prev: AppState) => AppState) => void,
+  onReady?: () => void,
+  onProfileSync?: (updatedProfile: UserProfile) => void
+): () => void {
+  if (!isFirebaseConfigured || !db) {
+    const local = getInitialLocalState();
+    onStateChange(() => local);
+    onReady?.();
+    return () => {};
+  }
+
+  const firestore = db;
+  const unsubs: Array<() => void> = [];
+  const myEmail = user.email.trim().toLowerCase();
+  const isAdmin = user.role === 'admin_planificacion';
+  const isCaptacion = user.role === 'admin_captacion';
+  const isGerente = user.role === 'gerente_area';
+  const isColab = user.role === 'colaborador';
+  const isAuditor = user.role === 'auditor_sgc';
+
+  let readyFired = false;
+  let pendingInitial = 0;
+  const markResolved = () => {
+    pendingInitial = Math.max(0, pendingInitial - 1);
+    if (!readyFired && pendingInitial === 0) {
+      readyFired = true;
+      onReady?.();
+    }
+  };
+
+  // Fallback de seguridad para desbloquear la pantalla de carga incluso en red lenta
+  const readyTimeout = setTimeout(() => {
+    if (!readyFired) {
+      readyFired = true;
+      onReady?.();
+    }
+  }, 4500);
+
+  // Inicializar estado vacío limpio antes de recibir snapshots en tiempo real
+  onStateChange(() => createBlankAppState([]));
+
+  const subscribeQueries = <T extends { id?: string; uid?: string }>(
+    key: Exclude<keyof AppState, 'activeAudit'>,
+    queries: Array<Query<DocumentData>>,
+    idField: 'id' | 'uid' = 'id'
+  ) => {
+    if (queries.length === 0) {
+      onStateChange((prev) => ({ ...prev, [key]: [] }));
+      return;
+    }
+
+    const buckets: Array<Map<string, T>> = queries.map(() => new Map<string, T>());
+    const emitMerged = () => {
+      const merged = new Map<string, T>();
+      for (const b of buckets) {
+        b.forEach((val, docId) => merged.set(docId, val));
+      }
+      const rows = Array.from(merged.values());
+      onStateChange((prev) => ({ ...prev, [key]: rows }));
+    };
+
+    queries.forEach((q, idx) => {
+      pendingInitial += 1;
+      let settled = false;
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          const nextBucket = new Map<string, T>();
+          snap.docs.forEach((d) => {
+            const data = d.data();
+            const item = (idField === 'uid' ? { uid: d.id, ...data } : { id: d.id, ...data }) as T;
+            nextBucket.set(d.id, item);
+          });
+          buckets[idx] = nextBucket;
+          emitMerged();
+          if (!settled) {
+            settled = true;
+            markResolved();
+          }
+        },
+        (err) => {
+          console.warn(`[Firestore onSnapshot:${key}]`, err.code || err.message);
+          if (!settled) {
+            settled = true;
+            markResolved();
+          }
+        }
+      );
+      unsubs.push(unsub);
+    });
+  };
+
+  const subscribeDocList = <T extends { id?: string }>(
+    key: Exclude<keyof AppState, 'activeAudit'>,
+    docIds: string[],
+    collectionName: string
+  ) => {
+    const cleanIds = Array.from(new Set(docIds.filter(Boolean)));
+    if (cleanIds.length === 0) {
+      onStateChange((prev) => ({ ...prev, [key]: [] }));
+      return;
+    }
+    const items = new Map<string, T>();
+    cleanIds.forEach((docId) => {
+      pendingInitial += 1;
+      let settled = false;
+      const unsub = onSnapshot(
+        doc(firestore, collectionName, docId),
+        (snap) => {
+          if (snap.exists()) {
+            items.set(snap.id, { id: snap.id, ...snap.data() } as T);
+          } else {
+            items.delete(docId);
+          }
+          onStateChange((prev) => ({ ...prev, [key]: Array.from(items.values()) }));
+          if (!settled) {
+            settled = true;
+            markResolved();
+          }
+        },
+        (err) => {
+          console.warn(`[Firestore doc:${collectionName}/${docId}]`, err.code || err.message);
+          if (!settled) {
+            settled = true;
+            markResolved();
+          }
+        }
+      );
+      unsubs.push(unsub);
+    });
+  };
+
+  // 0. Escuchar cambios en el perfil propio (si Admin asigna gerenciaId o positionId en vivo)
+  const selfProfileUnsub = onSnapshot(
+    doc(firestore, 'users', user.uid),
+    (snap) => {
+      if (!snap.exists()) return;
+      const fresh = { uid: snap.id, ...(snap.data() as Omit<UserProfile, 'uid'>) };
+      if (
+        fresh.gerenciaId !== user.gerenciaId ||
+        fresh.positionId !== user.positionId ||
+        fresh.employeeId !== user.employeeId ||
+        fresh.role !== user.role ||
+        fresh.active !== user.active ||
+        fresh.accessExpiresAt !== user.accessExpiresAt
+      ) {
+        onProfileSync?.(fresh);
+      }
+    },
+    () => {}
+  );
+  unsubs.push(selfProfileUnsub);
+
+  // 1. Directorio de usuarios reales (todos los usuarios activos pueden ver perfiles para mensajería/flujo real)
+  subscribeQueries<UserProfile>('users', [collection(firestore, 'users')], 'uid');
+
+  // 2. Gerencias / Organigramas
+  if (isAdmin || isCaptacion || isAuditor) {
+    subscribeQueries('gerencias', [collection(firestore, 'gerencias')]);
+  } else if ((isGerente || isColab) && user.gerenciaId) {
+    subscribeDocList('gerencias', [user.gerenciaId], 'gerencias');
+  } else {
+    onStateChange((prev) => ({ ...prev, gerencias: [] }));
+  }
+
+  // 3. Cargos
+  if (isAdmin || isCaptacion || isAuditor) {
+    subscribeQueries('positions', [collection(firestore, 'positions')]);
+  } else if (isGerente && user.gerenciaId) {
+    subscribeQueries('positions', [
+      query(collection(firestore, 'positions'), where('gerenciaId', '==', user.gerenciaId)),
+    ]);
+  } else if (isColab) {
+    const posQueries: Array<Query<DocumentData>> = [];
+    if (user.positionId) {
+      posQueries.push(query(collection(firestore, 'positions'), where('id', '==', user.positionId)));
+    }
+    if (user.gerenciaId) {
+      posQueries.push(query(collection(firestore, 'positions'), where('gerenciaId', '==', user.gerenciaId)));
+    }
+    subscribeQueries('positions', posQueries);
+  } else {
+    onStateChange((prev) => ({ ...prev, positions: [] }));
+  }
+
+  // 4. Colaboradores (nómina)
+  if (isAdmin) {
+    subscribeQueries('employees', [collection(firestore, 'employees')]);
+  } else if (isGerente && user.gerenciaId) {
+    subscribeQueries('employees', [
+      query(collection(firestore, 'employees'), where('gerenciaId', '==', user.gerenciaId)),
+    ]);
+  } else if (isColab) {
+    const empQueries: Array<Query<DocumentData>> = [
+      query(collection(firestore, 'employees'), where('email', '==', myEmail)),
+    ];
+    if (user.employeeId) {
+      empQueries.push(query(collection(firestore, 'employees'), where('id', '==', user.employeeId)));
+    }
+    subscribeQueries('employees', empQueries);
+  } else {
+    onStateChange((prev) => ({ ...prev, employees: [] }));
+  }
+
+  // 5. Descripciones de Cargo (DC)
+  if (isAdmin || isCaptacion || isAuditor) {
+    subscribeQueries('jobDescriptions', [collection(firestore, 'jobDescriptions')]);
+  } else if (isGerente && user.gerenciaId) {
+    subscribeQueries('jobDescriptions', [
+      query(collection(firestore, 'jobDescriptions'), where('gerenciaId', '==', user.gerenciaId)),
+    ]);
+  } else if (isColab) {
+    const dcQueries: Array<Query<DocumentData>> = [];
+    if (user.positionId) {
+      dcQueries.push(query(collection(firestore, 'jobDescriptions'), where('positionId', '==', user.positionId)));
+    }
+    if (user.gerenciaId) {
+      dcQueries.push(query(collection(firestore, 'jobDescriptions'), where('gerenciaId', '==', user.gerenciaId)));
+    }
+    subscribeQueries('jobDescriptions', dcQueries);
+  } else {
+    onStateChange((prev) => ({ ...prev, jobDescriptions: [] }));
+  }
+
+  // 6. Objetivos SMART
+  if (isAdmin || isCaptacion) {
+    subscribeQueries('smartObjectives', [collection(firestore, 'smartObjectives')]);
+  } else if (isGerente && user.gerenciaId) {
+    subscribeQueries('smartObjectives', [
+      query(collection(firestore, 'smartObjectives'), where('gerenciaId', '==', user.gerenciaId)),
+    ]);
+  } else {
+    onStateChange((prev) => ({ ...prev, smartObjectives: [] }));
+  }
+
+  // 7. Permisos Temporales (vinculados por UID o correo real normalizado)
+  if (isAdmin) {
+    subscribeQueries('temporaryAccess', [collection(firestore, 'temporaryAccess')]);
+  } else {
+    subscribeQueries('temporaryAccess', [
+      query(collection(firestore, 'temporaryAccess'), where('targetUid', '==', user.uid)),
+      query(collection(firestore, 'temporaryAccess'), where('targetEmail', '==', myEmail)),
+    ]);
+  }
+
+  // 8. Notificaciones en tiempo real
+  if (isAdmin) {
+    subscribeQueries('notifications', [collection(firestore, 'notifications')]);
+  } else {
+    subscribeQueries('notifications', [
+      query(collection(firestore, 'notifications'), where('recipientUid', '==', user.uid)),
+      query(collection(firestore, 'notifications'), where('recipientEmail', '==', myEmail)),
+    ]);
+  }
+
+  // 9. Mensajería Interna en tiempo real
+  if (isAdmin) {
+    subscribeQueries('messages', [collection(firestore, 'messages')]);
+  } else {
+    subscribeQueries('messages', [
+      query(collection(firestore, 'messages'), where('senderUid', '==', user.uid)),
+      query(collection(firestore, 'messages'), where('recipientUid', '==', user.uid)),
+      query(collection(firestore, 'messages'), where('senderEmail', '==', myEmail)),
+      query(collection(firestore, 'messages'), where('recipientEmail', '==', myEmail)),
+    ]);
+  }
+
+  // 10. Repositorios históricos
+  if (isAdmin || isAuditor) {
+    subscribeQueries('orgChartHistory', [collection(firestore, 'orgChartHistory')]);
+    subscribeQueries('dcHistory', [collection(firestore, 'dcHistory')]);
+  } else if (isGerente && user.gerenciaId) {
+    subscribeQueries('orgChartHistory', [
+      query(collection(firestore, 'orgChartHistory'), where('gerenciaId', '==', user.gerenciaId)),
+    ]);
+    subscribeQueries('dcHistory', [
+      query(collection(firestore, 'dcHistory'), where('gerenciaId', '==', user.gerenciaId)),
+    ]);
+  } else {
+    onStateChange((prev) => ({ ...prev, orgChartHistory: [], dcHistory: [] }));
+  }
+
+  // 11. Auditoría (bitácora, informes y sesión activa)
+  if (isAdmin || isAuditor) {
+    subscribeQueries('auditLogs', [collection(firestore, 'auditLogs')]);
+    subscribeQueries('auditReports', [collection(firestore, 'auditReports')]);
+    pendingInitial += 1;
+    let auditSettled = false;
+    const auditUnsub = onSnapshot(
+      doc(firestore, 'auditSessions', 'current'),
+      (snap) => {
+        const activeAudit =
+          snap.exists() && (snap.data() as ActiveAuditSession).active
+            ? (snap.data() as ActiveAuditSession)
+            : null;
+        onStateChange((prev) => ({ ...prev, activeAudit }));
+        if (!auditSettled) {
+          auditSettled = true;
+          markResolved();
+        }
+      },
+      () => {
+        if (!auditSettled) {
+          auditSettled = true;
+          markResolved();
+        }
+      }
+    );
+    unsubs.push(auditUnsub);
+  } else {
+    onStateChange((prev) => ({ ...prev, auditLogs: [], auditReports: [], activeAudit: null }));
+  }
+
+  if (pendingInitial === 0 && !readyFired) {
+    readyFired = true;
+    onReady?.();
+  }
+
+  return () => {
+    clearTimeout(readyTimeout);
+    unsubs.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // ignore cleanup errors
+      }
+    });
   };
 }
 

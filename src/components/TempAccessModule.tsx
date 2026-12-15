@@ -52,6 +52,7 @@ import type {
 
 export interface NewTempAccessInput {
   type: TempAccessType;
+  targetUid?: string | null;
   targetEmail: string;
   targetName: string;
   targetRole: RoleId;
@@ -336,12 +337,16 @@ export default function TempAccessModule({
   }, [state.temporaryAccess, grantSearch, grantStatusFilter]);
 
   const managerTargets = useMemo(() => {
-    const map = new Map<string, { email: string; name: string; label: string; gerenciaName: string }>();
+    const map = new Map<
+      string,
+      { uid?: string; email: string; name: string; label: string; gerenciaName: string }
+    >();
     for (const u of state.users) {
       if (u.role === ROLES.GERENTE_AREA && u.active !== false) {
         const ger = state.gerencias.find((g) => g.id === u.gerenciaId);
         map.set(u.email.toLowerCase(), {
-          email: u.email,
+          uid: u.uid,
+          email: u.email.toLowerCase(),
           name: u.displayName,
           label: `${u.displayName} (${ger?.name ?? u.title}) · ${u.email}`,
           gerenciaName: ger?.name ?? 'Gerencia',
@@ -350,11 +355,16 @@ export default function TempAccessModule({
     }
     for (const g of state.gerencias) {
       const key = g.managerEmail.toLowerCase();
-      if (!map.has(key)) {
+      if (!key) continue;
+      // Solo agregar correo de nómina si aún no existe un Gerente real registrado para esa gerencia
+      const hasRegisteredGerenteForArea = state.users.some(
+        (u) => u.role === ROLES.GERENTE_AREA && u.active !== false && u.gerenciaId === g.id
+      );
+      if (!map.has(key) && !hasRegisteredGerenteForArea) {
         map.set(key, {
-          email: g.managerEmail,
+          email: key,
           name: g.managerName,
-          label: `${g.managerName} (${g.name})`,
+          label: `${g.managerName} (${g.name}) — sin cuenta registrada`,
           gerenciaName: g.name,
         });
       }
@@ -365,7 +375,15 @@ export default function TempAccessModule({
   const employeeTargets = useMemo(() => {
     const map = new Map<
       string,
-      { employeeId: string; email: string; name: string; dcId: string; label: string; gerenciaName: string }
+      {
+        uid?: string;
+        employeeId: string;
+        email: string;
+        name: string;
+        dcId: string;
+        label: string;
+        gerenciaName: string;
+      }
     >();
     for (const u of state.users) {
       if (u.role === ROLES.COLABORADOR && u.active !== false) {
@@ -375,8 +393,9 @@ export default function TempAccessModule({
         const pos = state.positions.find((p) => p.id === (u.positionId ?? emp?.positionId));
         const ger = state.gerencias.find((g) => g.id === (u.gerenciaId ?? emp?.gerenciaId));
         map.set(u.email.toLowerCase(), {
+          uid: u.uid,
           employeeId: u.employeeId ?? emp?.id ?? u.uid,
-          email: u.email,
+          email: u.email.toLowerCase(),
           name: u.displayName,
           dcId: pos?.dcId ?? '',
           label: `${u.displayName} · ${pos?.title ?? u.title} (${u.email})`,
@@ -386,18 +405,17 @@ export default function TempAccessModule({
     }
     for (const e of state.employees) {
       const key = e.email.toLowerCase();
-      if (!map.has(key)) {
-        const pos = state.positions.find((p) => p.id === e.positionId);
-        const ger = state.gerencias.find((g) => g.id === e.gerenciaId);
-        map.set(key, {
-          employeeId: e.id,
-          email: e.email,
-          name: e.fullName,
-          dcId: pos?.dcId ?? '',
-          label: `${e.fullName} · ${pos?.title ?? 'Sin cargo'} (${e.dcSigned ? 'Firmada' : 'Sin firmar'})`,
-          gerenciaName: ger?.name ?? '',
-        });
-      }
+      if (!key || map.has(key)) continue;
+      const pos = state.positions.find((p) => p.id === e.positionId);
+      const ger = state.gerencias.find((g) => g.id === e.gerenciaId);
+      map.set(key, {
+        employeeId: e.id,
+        email: key,
+        name: e.fullName,
+        dcId: pos?.dcId ?? '',
+        label: `${e.fullName} · ${pos?.title ?? 'Sin cargo'} (${e.dcSigned ? 'Firmada' : 'Sin firmar'})`,
+        gerenciaName: ger?.name ?? '',
+      });
     }
     return Array.from(map.values());
   }, [state.users, state.employees, state.positions, state.gerencias]);
@@ -535,6 +553,7 @@ export default function TempAccessModule({
       }
       onGrantAccess({
         type: 'gerente_dc_edit',
+        targetUid: target.uid ?? null,
         targetEmail: target.email,
         targetName: target.name,
         targetRole: ROLES.GERENTE_AREA,
@@ -553,6 +572,7 @@ export default function TempAccessModule({
       }
       onGrantAccess({
         type: 'colaborador_dc_sign',
+        targetUid: target.uid ?? null,
         targetEmail: target.email,
         targetName: target.name,
         targetRole: ROLES.COLABORADOR,

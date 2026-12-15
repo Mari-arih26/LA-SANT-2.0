@@ -276,6 +276,7 @@ export type TempAccessType = 'gerente_dc_edit' | 'colaborador_dc_sign';
 export interface TemporaryAccessGrant {
   id: string;
   type: TempAccessType;
+  targetUid?: string | null;
   targetEmail: string;
   targetName: string;
   targetRole: RoleId;
@@ -451,8 +452,10 @@ export type NotificationCategory =
 
 export interface InternalNotification {
   id: string;
-  recipientEmail: string; // email específico o 'ROLE:admin_planificacion'
+  recipientUid?: string;
+  recipientEmail: string;
   recipientRole?: RoleId;
+  senderUid?: string;
   senderName: string;
   senderEmail: string;
   senderRole: RoleId;
@@ -472,11 +475,15 @@ export interface InternalMessage {
   senderName: string;
   senderEmail: string;
   senderRole: RoleId;
+  recipientUid?: string;
   recipientEmail: string;
   recipientName: string;
   recipientRole?: RoleId;
   subject?: string;
   body: string;
+  actionRoute?: ModuleRoute;
+  actionTargetId?: string;
+  actionLabel?: string;
   createdAt: string;
   read: boolean;
 }
@@ -522,6 +529,7 @@ export interface AppNotification {
   description: string;
   route: ModuleRoute;
   dcId?: string;
+  targetId?: string;
   createdAt?: string;
   read?: boolean;
   persistedId?: string;

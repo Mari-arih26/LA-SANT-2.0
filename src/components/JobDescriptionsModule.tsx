@@ -130,6 +130,12 @@ export default function JobDescriptionsModule({
   const [fullscreenReading, setFullscreenReading] = useState(false);
 
   useEffect(() => {
+    if (isManager && user.gerenciaId) {
+      setFilterGerencia(user.gerenciaId);
+    }
+  }, [isManager, user.gerenciaId]);
+
+  useEffect(() => {
     if (initialSelectedDcId) {
       setSelectedDcId(initialSelectedDcId);
       onClearInitialSelection();
@@ -143,8 +149,8 @@ export default function JobDescriptionsModule({
 
   const activeManagerGrant = useMemo(() => {
     if (!isManager || !currentDC) return undefined;
-    return getActiveManagerGrantForDC(state.temporaryAccess, user.email, currentDC.id);
-  }, [isManager, currentDC, state.temporaryAccess, user.email]);
+    return getActiveManagerGrantForDC(state.temporaryAccess, user.email, currentDC.id, user.uid);
+  }, [isManager, currentDC, state.temporaryAccess, user.email, user.uid]);
 
   const canEditCurrentDC = Boolean(currentDC && (isAdmin || (isManager && activeManagerGrant)));
 
@@ -156,7 +162,7 @@ export default function JobDescriptionsModule({
     } else {
       setDraft(null);
     }
-  }, [currentDC?.id]);
+  }, [currentDC?.id, currentDC?.updatedAt, Boolean(activeManagerGrant)]);
 
   const visibleDCs = useMemo(() => {
     return state.jobDescriptions
@@ -448,7 +454,22 @@ export default function JobDescriptionsModule({
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 text-xs font-semibold text-white transition hover:bg-[#1E3A8A] disabled:opacity-50"
                 onClick={handleSave}
               >
-                <Save size={13} /> {saving ? 'Guardando...' : 'Guardar Cambios'}
+                <Save size={13} />{' '}
+                {saving
+                  ? 'Guardando...'
+                  : isManager
+                    ? 'Guardar cambios y notificar validación'
+                    : 'Guardar Cambios'}
+              </button>
+            )}
+
+            {canManagerValidateNow && (
+              <button
+                type="button"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 text-xs font-semibold text-white transition hover:bg-[#047857]"
+                onClick={() => setSignAction('manager')}
+              >
+                <PenTool size={13} /> Aprobar y devolver a Gestión Humana
               </button>
             )}
           </div>
@@ -885,7 +906,7 @@ export default function JobDescriptionsModule({
               </div>
               {canManagerValidateNow && (
                 <button type="button" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]" onClick={() => setSignAction('manager')}>
-                  <PenTool size={14} /> Revisar, Aprobar y Firmar (Gerente)
+                  <PenTool size={14} /> Aprobar, firmar y devolver a Gestión Humana
                 </button>
               )}
               {currentUserEmployee && !currentUserEmployee.dcSigned && (
@@ -1113,7 +1134,7 @@ export default function JobDescriptionsModule({
                   const occTotal = state.employees.filter((e) => e.positionId === dc.positionId).length;
                   const signedCount = dc.collaboratorSignatures.length;
                   const managerGrant = isManager
-                    ? getActiveManagerGrantForDC(state.temporaryAccess, user.email, dc.id)
+                    ? getActiveManagerGrantForDC(state.temporaryAccess, user.email, dc.id, user.uid)
                     : undefined;
 
                   return (
