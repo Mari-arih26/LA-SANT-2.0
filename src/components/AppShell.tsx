@@ -624,11 +624,18 @@ export default function AppShell({
                             )}
                           </div>
                           <div className="mt-0.5 text-xs leading-relaxed text-slate-600">{n.description}</div>
-                          {n.createdAt && (
-                            <div className="tabular-nums mt-1 text-[11px] text-slate-400">
-                              {new Date(n.createdAt).toLocaleString('es-VE')}
-                            </div>
-                          )}
+                          <div className="mt-1.5 flex items-center justify-between gap-2">
+                            {n.createdAt ? (
+                              <span className="tabular-nums text-[11px] text-slate-400">
+                                {new Date(n.createdAt).toLocaleString('es-VE')}
+                              </span>
+                            ) : (
+                              <span />
+                            )}
+                            <span className="text-[11px] font-semibold text-[#1D4ED8]">
+                              Consultar →
+                            </span>
+                          </div>
                         </button>
                       ))}
                     </div>

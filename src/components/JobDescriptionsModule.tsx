@@ -177,7 +177,15 @@ export default function JobDescriptionsModule({
     } else {
       setDraft(null);
     }
-  }, [currentDC?.id, currentDC?.updatedAt, Boolean(activeManagerEditGrant)]);
+  }, [
+    currentDC?.id,
+    currentDC?.updatedAt,
+    currentDC?.status,
+    currentDC?.collaboratorSignatures.length,
+    currentDC?.managerValidation.validatedAt,
+    currentDC?.managerChangeLogs.length,
+    Boolean(activeManagerEditGrant),
+  ]);
 
   const visibleDCs = useMemo(() => {
     return state.jobDescriptions

@@ -15,9 +15,17 @@ import {
   FilePlus2,
   Sparkles,
   UserCheck,
+  Bell,
 } from 'lucide-react';
 import StatusBadge from './StatusBadge';
-import type { AppState, KpiSummary, ModuleRoute, Position, RolePermissions } from '../types/hr';
+import type {
+  AppState,
+  InternalNotification,
+  KpiSummary,
+  ModuleRoute,
+  Position,
+  RolePermissions,
+} from '../types/hr';
 
 export function computeKpis({
   gerencias,
@@ -77,16 +85,20 @@ export function computeKpis({
 interface DashboardModuleProps {
   state: AppState;
   permissions: RolePermissions;
+  recentActivity?: InternalNotification[];
   onNavigate: (route: ModuleRoute) => void;
   onOpenDC: (dcId: string) => void;
+  onOpenActionLink?: (route: ModuleRoute, targetId?: string, notifId?: string) => void;
   onCreateDCForPosition: (pos: Position) => void;
 }
 
 export default function DashboardModule({
   state,
   permissions,
+  recentActivity = [],
   onNavigate,
   onOpenDC,
+  onOpenActionLink,
   onCreateDCForPosition,
 }: DashboardModuleProps) {
   const [showDocDetail, setShowDocDetail] = useState(false);
@@ -548,6 +560,77 @@ export default function DashboardModule({
               </div>
             </div>
           </section>
+
+          {/* Feed en tiempo real de firmas, validaciones y acciones de otros roles */}
+          {recentActivity.length > 0 && (
+            <section className="ls-card overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F8FAFD] px-5 py-4">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/10 text-[#047857]">
+                    <Bell size={15} />
+                  </span>
+                  <div>
+                    <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-slate-900">
+                      Actividad y validaciones recientes en tiempo real
+                    </h2>
+                    <p className="text-[12.5px] text-slate-500">
+                      Firmas de colaboradores, validaciones de gerentes, objetivos SMART e informes de auditoría al instante
+                    </p>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-500/10 px-2.5 py-0.5 text-[11.5px] font-semibold text-[#047857]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#059669]" /> En vivo
+                </span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {recentActivity.slice(0, 8).map((item) => {
+                  const badgeStyle =
+                    item.category === 'firma_dc'
+                      ? 'bg-emerald-500/10 text-[#047857] border-emerald-200'
+                      : item.category === 'validacion_org'
+                        ? 'bg-blue-500/10 text-[#1E3A8A] border-blue-200'
+                        : 'bg-violet-500/10 text-[#6D28D9] border-violet-200';
+                  return (
+                    <div
+                      key={item.id}
+                      className={`ls-row-hover flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 ${
+                        !item.read ? 'bg-blue-500/[0.03]' : ''
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!item.read && (
+                            <span className="h-2 w-2 shrink-0 rounded-full bg-[#2563EB]" />
+                          )}
+                          <span className="text-[13.5px] font-semibold text-slate-900">
+                            {item.title}
+                          </span>
+                          <span className={`rounded-full border px-2 py-0.5 text-[11px] font-medium ${badgeStyle}`}>
+                            {item.senderName}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs leading-relaxed text-slate-600">{item.body}</p>
+                        <div className="tabular-nums mt-1 text-[11px] text-slate-400">
+                          {new Date(item.createdAt).toLocaleString('es-VE')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenActionLink
+                            ? onOpenActionLink(item.route, item.targetId, item.id)
+                            : onNavigate(item.route)
+                        }
+                        className="ls-btn inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-blue-200 bg-blue-500/8 px-3 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-500/15"
+                      >
+                        Consultar <ArrowRight size={12} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </>
       )}
     </div>
