@@ -387,6 +387,26 @@ export function restoreSavedSession(callback: (user: UserProfile | null) => void
 }
 
 /**
+ * Elimina recursivamente propiedades con valor `undefined` porque Cloud Firestore
+ * rechaza documentos que contengan campos `undefined`.
+ */
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripUndefined(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        cleaned[k] = stripUndefined(v);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
+/**
  * Crea una cuenta de usuario real en Firebase Authentication (usando instancia secundaria
  * para NO cerrar la sesión del administrador) y guarda su perfil RBAC en Cloud Firestore.
  */
@@ -402,7 +422,7 @@ export async function provisionUserAccount(input: NewUserAccountInput): Promise<
     try {
       const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, input.password);
       const uid = cred.user.uid;
-      const profile: UserProfile = {
+      const profile: UserProfile = stripUndefined({
         uid,
         email: cleanEmail,
         displayName: input.displayName.trim(),
@@ -419,7 +439,7 @@ export async function provisionUserAccount(input: NewUserAccountInput): Promise<
         active: true,
         createdAt: now,
         updatedAt: now,
-      };
+      });
       await setDoc(doc(db, 'users', uid), profile);
       if (input.sendResetEmail && auth) {
         await sendPasswordResetEmail(auth, cleanEmail).catch(() => {});
@@ -438,7 +458,7 @@ export async function provisionUserAccount(input: NewUserAccountInput): Promise<
   }
   const uid = `usr-${Date.now()}`;
   saveLocalPassword(cleanEmail, input.password);
-  return {
+  return stripUndefined({
     uid,
     email: cleanEmail,
     displayName: input.displayName.trim(),
@@ -455,7 +475,7 @@ export async function provisionUserAccount(input: NewUserAccountInput): Promise<
     active: true,
     createdAt: now,
     updatedAt: now,
-  };
+  });
 }
 
 export async function updateUserAccessProfile(
@@ -480,7 +500,7 @@ export async function updateUserAccessProfile(
     try {
       await setDoc(
         doc(db, 'users', uid),
-        { ...updates, updatedAt: new Date().toISOString() },
+        stripUndefined({ ...updates, updatedAt: new Date().toISOString() }),
         { merge: true }
       );
     } catch (err) {
@@ -567,7 +587,7 @@ export async function saveActiveAuditSession(session: ActiveAuditSession | null)
   if (isFirebaseConfigured && db) {
     try {
       if (session) {
-        await setDoc(doc(db, 'auditSessions', 'current'), session, { merge: true });
+        await setDoc(doc(db, 'auditSessions', 'current'), stripUndefined(session), { merge: true });
       } else {
         await setDoc(
           doc(db, 'auditSessions', 'current'),
@@ -638,10 +658,38 @@ export async function persistDocument<T extends object>(
 ): Promise<void> {
   if (isFirebaseConfigured && db && data) {
     try {
-      await setDoc(doc(db, collectionName, docId), data, { merge: true });
+      await setDoc(doc(db, collectionName, docId), stripUndefined(data), { merge: true });
     } catch (err) {
       console.warn(`Firestore write fallback (${collectionName}/${docId}):`, err);
     }
+  }
+}
+
+export async function persistDocumentsBatch(
+  items: Array<{
+    collectionName: Exclude<keyof AppState, 'activeAudit'> | 'users';
+    docId: string;
+    data: object;
+  }>
+): Promise<void> {
+  if (!isFirebaseConfigured || !db || items.length === 0) return;
+  const firestore = db;
+  try {
+    for (let i = 0; i < items.length; i += 400) {
+      const chunk = items.slice(i, i + 400);
+      const batch = writeBatch(firestore);
+      for (const item of chunk) {
+        batch.set(doc(firestore, item.collectionName, item.docId), stripUndefined(item.data), {
+          merge: true,
+        });
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn('Firestore batch write fallback, retrying individually:', err);
+    await Promise.all(
+      items.map((item) => persistDocument(item.collectionName, item.docId, item.data))
+    );
   }
 }
 
@@ -652,7 +700,7 @@ export async function updateFirestoreDoc(
 ): Promise<void> {
   if (isFirebaseConfigured && db) {
     try {
-      await updateDoc(doc(db, collectionName, docId), partialData);
+      await updateDoc(doc(db, collectionName, docId), stripUndefined(partialData));
     } catch (err) {
       console.warn(`Firestore update fallback (${collectionName}/${docId}):`, err);
     }
@@ -675,7 +723,7 @@ export async function deleteFirestoreDoc(
 export async function appendAuditLogToCloud(logEntry: AuditLogEntry): Promise<void> {
   if (isFirebaseConfigured && db) {
     try {
-      await addDoc(collection(db, 'auditLogs'), logEntry);
+      await addDoc(collection(db, 'auditLogs'), stripUndefined(logEntry));
     } catch (err) {
       console.warn('Firestore auditLog fallback:', err);
     }

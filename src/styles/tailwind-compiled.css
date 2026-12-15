@@ -970,3 +970,7 @@ table { border-color: inherit; text-indent: 0; }
 @media (min-width: 1280px) {
   .xl\:grid-cols-\[1\.75fr_1fr\] { grid-template-columns: 1.75fr 1fr; }
 }
+
+.bg-blue-500\/\[0\.04\] { background-color: rgba(59, 130, 246, 0.04); }
+.max-h-56 { max-height: 14rem; }
+.text-\[10\.5px\] { font-size: 10.5px; }

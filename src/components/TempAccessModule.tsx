@@ -175,42 +175,50 @@ export default function TempAccessModule({
 
   const payrollMatches = useMemo(() => {
     const q = payrollQuery.trim().toLowerCase();
-    return state.employees
-      .filter((emp) => {
-        if (!q) return true;
-        const pos = state.positions.find((p) => p.id === emp.positionId);
-        return (
-          emp.fullName.toLowerCase().includes(q) ||
-          emp.email.toLowerCase().includes(q) ||
-          emp.ci.toLowerCase().includes(q) ||
-          (pos?.title ?? '').toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 8);
-  }, [state.employees, state.positions, payrollQuery]);
+    return state.employees.filter((emp) => {
+      if (!q) return true;
+      const pos = state.positions.find((p) => p.id === emp.positionId);
+      const ger = state.gerencias.find((g) => g.id === emp.gerenciaId);
+      return (
+        emp.fullName.toLowerCase().includes(q) ||
+        emp.email.toLowerCase().includes(q) ||
+        emp.ci.toLowerCase().includes(q) ||
+        (pos?.title ?? emp.positionTitle ?? '').toLowerCase().includes(q) ||
+        (ger?.name ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [state.employees, state.positions, state.gerencias, payrollQuery]);
+
+  const inferRoleForEmployee = (posTitle: string, posLevel?: string): RoleId => {
+    const lowerTitle = posTitle.toLowerCase();
+    if (posLevel === 'Grupo gerencial' || posLevel === 'Comité ejecutivo') {
+      return ROLES.GERENTE_AREA;
+    }
+    if (lowerTitle.includes('captaci') || lowerTitle.includes('reclut') || lowerTitle.includes('selecci')) {
+      return ROLES.ADMIN_CAPTACION;
+    }
+    return ROLES.COLABORADOR;
+  };
 
   const selectPayrollEmployee = (emp: Employee) => {
     const pos = state.positions.find((p) => p.id === emp.positionId);
+    const title = pos?.title ?? emp.positionTitle ?? '';
     setNewEmployeeId(emp.id);
     setNewPositionId(emp.positionId);
     setNewName(emp.fullName);
     setNewEmail(emp.email);
-    setNewTitle(pos?.title ?? emp.positionTitle ?? '');
+    setNewTitle(title);
     setNewGerenciaId(emp.gerenciaId);
     setNewSede(emp.sede || emp.localidad || 'PLANTA BOLEITA · Caracas');
     setPayrollQuery(emp.fullName);
     setPayrollDropdownOpen(false);
-    if (pos && (pos.level === 'Grupo gerencial' || pos.level === 'Comité ejecutivo')) {
-      setNewRole(ROLES.GERENTE_AREA);
-    } else {
-      setNewRole(ROLES.COLABORADOR);
-    }
+    setNewRole(inferRoleForEmployee(title, pos?.level));
   };
 
   const resetCreateForm = () => {
     setUserType('interno');
     setPayrollQuery('');
-    setPayrollDropdownOpen(false);
+    setPayrollDropdownOpen(state.employees.length > 0);
     setNewName('');
     setNewEmail('');
     setNewRole(ROLES.GERENTE_AREA);
@@ -220,13 +228,19 @@ export default function TempAccessModule({
     setNewPositionId('');
     setNewSede('PLANTA BOLEITA · Caracas');
     setExternalOrg('');
-    setAccessExpiryDate(addDaysIsoDate(15));
+    setAccessExpiryDate(addDaysIsoDate(30));
     setNewPassword(generateTempPassword());
     setCreateError('');
   };
 
   const openCreateModal = () => {
     resetCreateForm();
+    setCreateModalOpen(true);
+  };
+
+  const openCreateModalForEmployee = (emp: Employee) => {
+    resetCreateForm();
+    selectPayrollEmployee(emp);
     setCreateModalOpen(true);
   };
 
@@ -240,14 +254,24 @@ export default function TempAccessModule({
     setNewPositionId('');
     setPayrollQuery('');
     if (nextType === 'externo') {
+      setPayrollDropdownOpen(false);
       setNewRole(ROLES.AUDITOR_SGC);
       setNewGerenciaId('');
-      setAccessExpiryDate(addDaysIsoDate(15));
+      setAccessExpiryDate(addDaysIsoDate(30));
     } else {
       setExternalOrg('');
       setNewRole(ROLES.GERENTE_AREA);
+      setPayrollDropdownOpen(state.employees.length > 0);
     }
   };
+
+  const employeeHasAccount = (emp: Employee) =>
+    state.users.some(
+      (u) =>
+        (u.employeeId && u.employeeId === emp.id) ||
+        u.email.toLowerCase() === emp.email.toLowerCase() ||
+        u.displayName.trim().toLowerCase() === emp.fullName.trim().toLowerCase()
+    );
 
   const userStats = useMemo(() => {
     const total = state.users.length;
@@ -296,25 +320,72 @@ export default function TempAccessModule({
     });
   }, [state.temporaryAccess, grantSearch, grantStatusFilter]);
 
-  const managerTargets = state.gerencias.map((g) => ({
-    email: g.managerEmail,
-    name: g.managerName,
-    label: `${g.managerName} (${g.name})`,
-    gerenciaName: g.name,
-  }));
+  const managerTargets = useMemo(() => {
+    const map = new Map<string, { email: string; name: string; label: string; gerenciaName: string }>();
+    for (const u of state.users) {
+      if (u.role === ROLES.GERENTE_AREA && u.active !== false) {
+        const ger = state.gerencias.find((g) => g.id === u.gerenciaId);
+        map.set(u.email.toLowerCase(), {
+          email: u.email,
+          name: u.displayName,
+          label: `${u.displayName} (${ger?.name ?? u.title}) · ${u.email}`,
+          gerenciaName: ger?.name ?? 'Gerencia',
+        });
+      }
+    }
+    for (const g of state.gerencias) {
+      const key = g.managerEmail.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          email: g.managerEmail,
+          name: g.managerName,
+          label: `${g.managerName} (${g.name})`,
+          gerenciaName: g.name,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [state.users, state.gerencias]);
 
-  const employeeTargets = state.employees.map((e) => {
-    const pos = state.positions.find((p) => p.id === e.positionId);
-    const ger = state.gerencias.find((g) => g.id === e.gerenciaId);
-    return {
-      employeeId: e.id,
-      email: e.email,
-      name: e.fullName,
-      dcId: pos?.dcId ?? '',
-      label: `${e.fullName} · ${pos?.title ?? 'Sin cargo'} (${e.dcSigned ? 'Firmada' : 'Sin firmar'})`,
-      gerenciaName: ger?.name ?? '',
-    };
-  });
+  const employeeTargets = useMemo(() => {
+    const map = new Map<
+      string,
+      { employeeId: string; email: string; name: string; dcId: string; label: string; gerenciaName: string }
+    >();
+    for (const u of state.users) {
+      if (u.role === ROLES.COLABORADOR && u.active !== false) {
+        const emp = state.employees.find(
+          (e) => e.id === u.employeeId || e.email.toLowerCase() === u.email.toLowerCase()
+        );
+        const pos = state.positions.find((p) => p.id === (u.positionId ?? emp?.positionId));
+        const ger = state.gerencias.find((g) => g.id === (u.gerenciaId ?? emp?.gerenciaId));
+        map.set(u.email.toLowerCase(), {
+          employeeId: u.employeeId ?? emp?.id ?? u.uid,
+          email: u.email,
+          name: u.displayName,
+          dcId: pos?.dcId ?? '',
+          label: `${u.displayName} · ${pos?.title ?? u.title} (${u.email})`,
+          gerenciaName: ger?.name ?? '',
+        });
+      }
+    }
+    for (const e of state.employees) {
+      const key = e.email.toLowerCase();
+      if (!map.has(key)) {
+        const pos = state.positions.find((p) => p.id === e.positionId);
+        const ger = state.gerencias.find((g) => g.id === e.gerenciaId);
+        map.set(key, {
+          employeeId: e.id,
+          email: e.email,
+          name: e.fullName,
+          dcId: pos?.dcId ?? '',
+          label: `${e.fullName} · ${pos?.title ?? 'Sin cargo'} (${e.dcSigned ? 'Firmada' : 'Sin firmar'})`,
+          gerenciaName: ger?.name ?? '',
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [state.users, state.employees, state.positions, state.gerencias]);
 
   const handleSubmitNewUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -795,6 +866,78 @@ export default function TempAccessModule({
               </table>
             </div>
           </div>
+
+          {/* Personal cargado en nómina listo para crear cuentas con 1 clic */}
+          {state.employees.length > 0 && (
+            <div className="ls-card overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#F8FAFD] px-5 py-4">
+                <div>
+                  <h2 className="text-[15px] font-semibold text-slate-900">
+                    Colaboradores cargados en nómina ({state.employees.length})
+                  </h2>
+                  <p className="text-[12.5px] text-slate-500">
+                    Seleccione cualquier persona de la nómina para crear su cuenta y asignar su rol con un clic (puede ajustar el correo a un alias si es cuenta de demostración).
+                  </p>
+                </div>
+              </div>
+              <div className="ls-light-scroll overflow-x-auto">
+                <table className="w-full border-collapse text-[13px]">
+                  <thead>
+                    <tr className="border-b border-slate-100 bg-[#F8FAFD] text-left text-[12px] font-medium text-slate-500">
+                      <th className="px-5 py-2.5">Colaborador</th>
+                      <th className="px-4 py-2.5">Cargo y nivel</th>
+                      <th className="px-4 py-2.5">Gerencia</th>
+                      <th className="px-4 py-2.5">Acceso</th>
+                      <th className="px-5 py-2.5 text-right">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {state.employees.map((emp) => {
+                      const pos = state.positions.find((p) => p.id === emp.positionId);
+                      const ger = state.gerencias.find((g) => g.id === emp.gerenciaId);
+                      const hasAcc = employeeHasAccount(emp);
+                      return (
+                        <tr key={emp.id} className="ls-row-hover">
+                          <td className="px-5 py-3">
+                            <div className="font-semibold text-slate-900">{emp.fullName}</div>
+                            <div className="text-xs text-slate-500">{emp.email}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-medium text-slate-800">
+                              {pos?.title ?? emp.positionTitle ?? 'Cargo asignado'}
+                            </div>
+                            <div className="text-xs text-slate-500">{pos?.level ?? emp.nivelLLS}</div>
+                          </td>
+                          <td className="px-4 py-3 text-slate-700">
+                            {ger ? `${ger.sigla} · ${ger.name}` : emp.gerenciaDpto}
+                          </td>
+                          <td className="px-4 py-3">
+                            {hasAcc ? (
+                              <StatusBadge status="Activo" />
+                            ) : (
+                              <span className="inline-flex rounded-full border border-violet-200/90 bg-violet-500/10 px-2.5 py-0.5 text-[12px] font-medium text-[#6D28D9]">
+                                Sin cuenta aún
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-5 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => openCreateModalForEmployee(emp)}
+                              className="ls-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-500/8 px-3 text-xs font-semibold text-[#1E3A8A] hover:bg-blue-500/15"
+                            >
+                              <UserPlus size={13} />
+                              {hasAcc ? 'Crear otro acceso' : 'Crear acceso'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         /* TAB 2: Accesos Temporales a Documentos */
@@ -1109,10 +1252,21 @@ export default function TempAccessModule({
 
               {/* Autocomplete conectado en tiempo real a Nómina (Usuario Interno) */}
               {userType === 'interno' && (
-                <div className="relative rounded-lg border border-slate-200 bg-[#F8FAFC] p-3.5">
-                  <label className="text-[13px] font-semibold text-slate-800">
-                    Buscar colaborador en la nómina cargada ({state.employees.length} personas)
-                  </label>
+                <div className="relative rounded-xl border border-blue-200/70 bg-blue-500/[0.04] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[13px] font-semibold text-slate-800">
+                      Seleccionar colaborador de la nómina ({state.employees.length} personas)
+                    </label>
+                    {state.employees.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setPayrollDropdownOpen((v) => !v)}
+                        className="text-xs font-medium text-[#2563EB] hover:underline"
+                      >
+                        {payrollDropdownOpen ? 'Ocultar lista' : 'Ver todos'}
+                      </button>
+                    )}
+                  </div>
                   <div className="relative mt-1.5">
                     <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
                     <input
@@ -1125,10 +1279,10 @@ export default function TempAccessModule({
                       }}
                       placeholder={
                         state.employees.length > 0
-                          ? 'Escriba nombre, CI, cargo o correo para autocompletar...'
+                          ? 'Filtrar por nombre, CI, cargo, gerencia o correo...'
                           : 'Aún no hay nómina cargada (puede completar los campos manualmente)'
                       }
-                      className="h-9.5 w-full rounded-lg border border-slate-300 bg-white pr-8 pl-8 text-[13.5px] focus:border-[#1E3A8A] focus:outline-none"
+                      className="h-9.5 w-full rounded-xl border border-slate-300 bg-white pr-8 pl-8.5 text-[13.5px] focus:border-[#2563EB] focus:outline-none"
                     />
                     {payrollQuery && (
                       <button
@@ -1137,8 +1291,10 @@ export default function TempAccessModule({
                           setPayrollQuery('');
                           setNewEmployeeId('');
                           setNewPositionId('');
+                          setPayrollDropdownOpen(true);
                         }}
                         className="absolute top-1/2 right-2.5 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                        aria-label="Limpiar filtro"
                       >
                         <X size={14} />
                       </button>
@@ -1146,29 +1302,39 @@ export default function TempAccessModule({
                   </div>
 
                   {payrollDropdownOpen && state.employees.length > 0 && (
-                    <div className="mt-1.5 max-h-48 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-md divide-y divide-slate-100">
+                    <div className="ls-light-scroll mt-2 max-h-56 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-md divide-y divide-slate-100">
                       {payrollMatches.length === 0 ? (
                         <div className="p-3 text-xs text-slate-500">Sin coincidencias en la nómina.</div>
                       ) : (
                         payrollMatches.map((emp) => {
                           const pos = state.positions.find((p) => p.id === emp.positionId);
                           const ger = state.gerencias.find((g) => g.id === emp.gerenciaId);
+                          const hasAcc = employeeHasAccount(emp);
                           return (
                             <button
                               key={emp.id}
                               type="button"
                               onClick={() => selectPayrollEmployee(emp)}
-                              className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[#EFF6FF]/60"
+                              className="ls-row-hover flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left"
                             >
                               <div className="min-w-0">
-                                <div className="truncate text-[13px] font-semibold text-slate-900">
-                                  {emp.fullName}
+                                <div className="flex items-center gap-2">
+                                  <span className="truncate text-[13px] font-semibold text-slate-900">
+                                    {emp.fullName}
+                                  </span>
+                                  {hasAcc && (
+                                    <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-[#047857]">
+                                      Con cuenta
+                                    </span>
+                                  )}
                                 </div>
                                 <div className="truncate text-xs text-slate-500">
                                   {pos?.title ?? emp.positionTitle ?? 'Cargo asignado'} · {ger?.sigla ?? ''} · {emp.email}
                                 </div>
                               </div>
-                              <span className="shrink-0 text-xs font-medium text-[#1D4ED8]">Seleccionar</span>
+                              <span className="shrink-0 rounded-lg bg-blue-500/8 px-2.5 py-1 text-xs font-semibold text-[#1E3A8A]">
+                                Seleccionar
+                              </span>
                             </button>
                           );
                         })
