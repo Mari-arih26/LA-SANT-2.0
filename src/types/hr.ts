@@ -59,6 +59,7 @@ export interface RolePermissions {
   canEditSalary: boolean;
   canCreateEditDC: boolean;
   canDeleteArchiveDC: boolean;
+  canDeleteOrgPosition: boolean;
   canApproveDC: boolean;
   canManageOrgChart: boolean;
   canValidateOrgChart: boolean;
@@ -84,6 +85,7 @@ export interface UserProfile {
   gerenciaId: string | null;
   employeeId?: string;
   positionId?: string;
+  assignedDcId?: string;
   sede?: string;
   ci?: string;
   emailVerified: boolean;
@@ -137,6 +139,7 @@ export interface Gerencia {
   managerEmail: string;
   managerValidation: ManagerValidationRecord;
   ghApproval?: GHApprovalRecord;
+  managerSignAllowedUntilMs?: number | null;
 }
 
 export interface SalaryOffer {
@@ -269,9 +272,16 @@ export interface JobDescription {
   managerValidation: ManagerValidationRecord;
   collaboratorSignatures: CollaboratorSignature[];
   managerChangeLogs: ManagerChangeLog[];
+  managerEditAllowedUntilMs?: number | null;
+  managerSignAllowedUntilMs?: number | null;
+  collaboratorSignAllowedUntilMs?: number | null;
 }
 
-export type TempAccessType = 'gerente_dc_edit' | 'colaborador_dc_sign';
+export type TempAccessType =
+  | 'gerente_org_sign'
+  | 'gerente_dc_edit'
+  | 'gerente_dc_sign'
+  | 'colaborador_dc_sign';
 
 export interface TemporaryAccessGrant {
   id: string;
@@ -281,6 +291,7 @@ export interface TemporaryAccessGrant {
   targetName: string;
   targetRole: RoleId;
   employeeId?: string | null;
+  gerenciaId?: string | null;
   dcId: string;
   dcTitle: string;
   gerenciaName: string;

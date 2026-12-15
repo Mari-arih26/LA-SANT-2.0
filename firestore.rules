@@ -41,6 +41,10 @@ service cloud.firestore {
       return userProfile().get('employeeId', '');
     }
 
+    function userAssignedDcId() {
+      return userProfile().get('assignedDcId', '');
+    }
+
     function hasRole(role) {
       return isActiveUser() && userRole() == role;
     }
@@ -53,6 +57,10 @@ service cloud.firestore {
       return hasRole('admin_captacion');
     }
 
+    function isAnyAdmin() {
+      return isAdminPlanificacion() || isAdminCaptacion();
+    }
+
     function isGerenteArea() {
       return hasRole('gerente_area');
     }
@@ -63,6 +71,15 @@ service cloud.firestore {
 
     function isAuditor() {
       return hasRole('auditor_sgc');
+    }
+
+    function isMyGerencia(gerId) {
+      return userGerenciaId() != '' && userGerenciaId() == gerId;
+    }
+
+    function isMyAssignedDC(dcId) {
+      return (userPositionId() != '' && resource.data.positionId == userPositionId())
+        || (userAssignedDcId() != '' && (dcId == userAssignedDcId() || resource.data.id == userAssignedDcId()));
     }
 
     // Perfiles de usuario (permite lectura de directorio real a usuarios activos)
@@ -78,75 +95,97 @@ service cloud.firestore {
     }
 
     // Gerencias y Organigramas
+    // Admin (Planificación y Captación) leen todos los organigramas y pueden eliminar;
+    // Gerente lee solo su gerencia y actualiza únicamente su firma con Permiso 1 activo.
     match /gerencias/{gerenciaId} {
-      allow read: if isAdminPlanificacion() || isAdminCaptacion() || isAuditor()
-        || (isGerenteArea() && (userGerenciaId() == gerenciaId || resource.data.id == userGerenciaId()))
-        || (isColaborador() && (userGerenciaId() == gerenciaId || resource.data.id == userGerenciaId()));
-      allow create, delete: if isAdminPlanificacion();
+      allow read: if isAnyAdmin() || isAuditor()
+        || (isGerenteArea() && (isMyGerencia(gerenciaId) || isMyGerencia(resource.data.id)));
+      allow create: if isAdminPlanificacion();
+      allow delete: if isAnyAdmin();
       allow update: if isAdminPlanificacion()
         || (isGerenteArea()
-            && (userGerenciaId() == gerenciaId || resource.data.id == userGerenciaId())
+            && (isMyGerencia(gerenciaId) || isMyGerencia(resource.data.id))
+            && resource.data.get('managerSignAllowedUntilMs', 0) > request.time.toMillis()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['managerValidation', 'lastUpdated', 'status']));
     }
 
-    // Cargos
+    // Cargos / Cajitas del Organigrama
+    // Admin (Planificación y Captación) leen y eliminan cargos; Captación puede reasignar parentId/dcId al limpiar referencias.
     match /positions/{positionId} {
-      allow read: if isAdminPlanificacion() || isAdminCaptacion() || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
+      allow read: if isAnyAdmin() || isAuditor()
+        || (isGerenteArea() && isMyGerencia(resource.data.gerenciaId))
         || (isColaborador()
-            && (positionId == userPositionId()
-                || resource.data.id == userPositionId()
-                || resource.data.gerenciaId == userGerenciaId()));
-      allow write: if isAdminPlanificacion();
+            && userPositionId() != ''
+            && (positionId == userPositionId() || resource.data.id == userPositionId()));
+      allow create: if isAdminPlanificacion();
+      allow update: if isAdminPlanificacion()
+        || (isAdminCaptacion()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['parentId', 'dcId']));
+      allow delete: if isAnyAdmin();
     }
 
     // Colaboradores (protege CI por gerencia / titularidad)
     match /employees/{employeeId} {
       allow read: if isAdminPlanificacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
+        || (isGerenteArea() && isMyGerencia(resource.data.gerenciaId))
         || (isColaborador()
             && (resource.data.email == myEmail()
-                || employeeId == userEmployeeId()
-                || resource.data.id == userEmployeeId()));
+                || (userEmployeeId() != '' && (employeeId == userEmployeeId() || resource.data.id == userEmployeeId()))));
       allow create, delete: if isAdminPlanificacion();
       allow update: if isAdminPlanificacion()
         || (isColaborador()
             && (resource.data.email == myEmail()
-                || employeeId == userEmployeeId()
-                || resource.data.id == userEmployeeId())
+                || (userEmployeeId() != '' && (employeeId == userEmployeeId() || resource.data.id == userEmployeeId())))
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dcSigned', 'dcSignedAt']));
     }
 
     // Descripciones de Cargo (DC)
+    // - Admin Planificación: CRUD completo
+    // - Admin Captación: lectura y eliminación
+    // - Gerente de Área: lectura de su gerencia; update Paso A (solo contenido) o Paso B (solo firma) con permiso activo
+    // - Colaborador: solo lectura de SU DC asignada y update exclusivo de su firma (sin modificar contenido)
     match /jobDescriptions/{dcId} {
-      allow read: if isAdminPlanificacion()
-        || isAdminCaptacion()
+      allow read: if isAnyAdmin()
         || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
-        || (isColaborador()
-            && (resource.data.positionId == userPositionId()
-                || resource.data.gerenciaId == userGerenciaId()));
-      allow create, delete: if isAdminPlanificacion();
+        || (isGerenteArea() && isMyGerencia(resource.data.gerenciaId))
+        || (isColaborador() && isMyAssignedDC(dcId));
+      allow create: if isAdminPlanificacion();
+      allow delete: if isAnyAdmin();
       allow update: if isAdminPlanificacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
+        || (isGerenteArea()
+            && isMyGerencia(resource.data.gerenciaId)
+            && resource.data.get('managerEditAllowedUntilMs', 0) > request.time.toMillis()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'suplente', 'sede', 'reportsTo', 'purpose', 'finalidades',
+              'naturalezaAlcance', 'relaciones', 'perfil', 'managerChangeLogs',
+              'status', 'updatedAt'
+            ]))
+        || (isGerenteArea()
+            && isMyGerencia(resource.data.gerenciaId)
+            && resource.data.get('managerSignAllowedUntilMs', 0) > request.time.toMillis()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'managerValidation', 'validatedAt', 'validatedBy', 'status', 'updatedAt'
+            ]))
         || (isColaborador()
-            && (resource.data.positionId == userPositionId()
-                || resource.data.gerenciaId == userGerenciaId())
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collaboratorSignatures', 'status', 'updatedAt']));
+            && isMyAssignedDC(dcId)
+            && resource.data.get('collaboratorSignAllowedUntilMs', 0) > request.time.toMillis()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'collaboratorSignatures', 'status', 'updatedAt'
+            ]));
     }
 
     // Objetivos SMART
     match /smartObjectives/{objId} {
-      allow read: if isAdminPlanificacion() || isAdminCaptacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId());
+      allow read: if isAnyAdmin()
+        || (isGerenteArea() && isMyGerencia(resource.data.gerenciaId));
       allow create: if isAdminPlanificacion()
-        || (isGerenteArea() && request.resource.data.gerenciaId == userGerenciaId());
+        || (isGerenteArea() && isMyGerencia(request.resource.data.gerenciaId));
       allow update: if isAdminPlanificacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
+        || (isGerenteArea() && isMyGerencia(resource.data.gerenciaId))
         || (isAdminCaptacion()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['evaluation']));
       allow delete: if isAdminPlanificacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId());
+        || (isGerenteArea() && isMyGerencia(resource.data.gerenciaId));
     }
 
     // Permisos Temporales (vinculados por targetUid o targetEmail real)
@@ -155,7 +194,10 @@ service cloud.firestore {
         || (isActiveUser()
             && (resource.data.targetUid == request.auth.uid
                 || resource.data.targetEmail == myEmail()));
-      allow write: if isAdminPlanificacion();
+      allow create, delete: if isAdminPlanificacion();
+      allow update: if isAdminPlanificacion()
+        || (isAdminCaptacion()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']));
     }
 
     // Sesión activa de Auditoría (Auditor inicia/finaliza; Admin monitorea)

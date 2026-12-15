@@ -26,6 +26,8 @@ import {
   ZoomOut,
   Expand,
   X,
+  AlertTriangle,
+  Send,
 } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import StatusBadge from './StatusBadge';
@@ -35,7 +37,8 @@ import {
   ROLES,
   DC_STATUSES,
   SGI_VERBS_BY_LEVEL,
-  getActiveManagerGrantForDC,
+  getActiveManagerEditGrantForDC,
+  getActiveManagerSignGrantForDC,
   formatRemainingTime,
 } from '../utils/rbac';
 import { generateJobDescriptionWithAI } from '../services/aiService';
@@ -89,6 +92,8 @@ interface JobDescriptionsModuleProps {
   onSignDCByEmployee: (dcId: string, employeeId: string, sig: SignaturePayload) => Promise<void>;
   onArchiveAndBumpDC: (dcId: string) => void;
   onCreateDCForPosition: (pos: Position) => void;
+  onDeleteDC?: (dcId: string) => Promise<void> | void;
+  onQuickGrantManagerDCStage?: (dcId: string, stage: 'gerente_dc_edit' | 'gerente_dc_sign') => void;
   onToast?: (msg: string) => void;
 }
 
@@ -103,11 +108,14 @@ export default function JobDescriptionsModule({
   onSignDCByEmployee,
   onArchiveAndBumpDC,
   onCreateDCForPosition,
+  onDeleteDC,
+  onQuickGrantManagerDCStage,
   onToast,
 }: JobDescriptionsModuleProps) {
   const isManager = user.role === ROLES.GERENTE_AREA;
   const isAuditor = user.role === ROLES.AUDITOR_SGC;
   const isAdmin = user.role === ROLES.ADMIN_PLANIFICACION;
+  const canDeleteDC = Boolean(permissions.canDeleteArchiveDC && onDeleteDC);
 
   const [selectedDcId, setSelectedDcId] = useState<string | null>(initialSelectedDcId);
   const [search, setSearch] = useState('');
@@ -124,6 +132,8 @@ export default function JobDescriptionsModule({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState<AIDraftResult | null>(null);
   const [signAction, setSignAction] = useState<'manager' | 'employee' | null>(null);
+  const [dcToDelete, setDcToDelete] = useState<JobDescription | null>(null);
+  const [deletingDC, setDeletingDC] = useState(false);
   const [exportingDoc, setExportingDoc] = useState<'docx' | 'pdf' | null>(null);
   const [widePreview, setWidePreview] = useState(false);
   const [docZoom, setDocZoom] = useState(100);
@@ -147,22 +157,27 @@ export default function JobDescriptionsModule({
     [state.jobDescriptions, selectedDcId]
   );
 
-  const activeManagerGrant = useMemo(() => {
+  const activeManagerEditGrant = useMemo(() => {
     if (!isManager || !currentDC) return undefined;
-    return getActiveManagerGrantForDC(state.temporaryAccess, user.email, currentDC.id, user.uid);
+    return getActiveManagerEditGrantForDC(state.temporaryAccess, user.email, currentDC.id, user.uid);
   }, [isManager, currentDC, state.temporaryAccess, user.email, user.uid]);
 
-  const canEditCurrentDC = Boolean(currentDC && (isAdmin || (isManager && activeManagerGrant)));
+  const activeManagerSignGrant = useMemo(() => {
+    if (!isManager || !currentDC) return undefined;
+    return getActiveManagerSignGrantForDC(state.temporaryAccess, user.email, currentDC.id, user.uid);
+  }, [isManager, currentDC, state.temporaryAccess, user.email, user.uid]);
+
+  const canEditCurrentDC = Boolean(currentDC && (isAdmin || (isManager && activeManagerEditGrant)));
 
   useEffect(() => {
     if (currentDC) {
       setDraft(JSON.parse(JSON.stringify(currentDC)) as JobDescription);
       setAiResult(null);
-      setViewMode(isAdmin || (isManager && activeManagerGrant) ? 'edit' : 'preview');
+      setViewMode(isAdmin || (isManager && activeManagerEditGrant) ? 'edit' : 'preview');
     } else {
       setDraft(null);
     }
-  }, [currentDC?.id, currentDC?.updatedAt, Boolean(activeManagerGrant)]);
+  }, [currentDC?.id, currentDC?.updatedAt, Boolean(activeManagerEditGrant)]);
 
   const visibleDCs = useMemo(() => {
     return state.jobDescriptions
@@ -263,6 +278,99 @@ export default function JobDescriptionsModule({
     }
   };
 
+  const deleteDCModal =
+    dcToDelete && onDeleteDC ? (() => {
+      const linkedPos = state.positions.find(
+        (p) => p.dcId === dcToDelete.id || p.id === dcToDelete.positionId
+      );
+      return (
+        <div
+          className="ls-modal-backdrop no-print fixed inset-0 z-70 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-dc-modal-title"
+          onClick={() => !deletingDC && setDcToDelete(null)}
+        >
+          <div
+            className="ls-modal ls-modal-panel flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3 border-b border-slate-100 bg-[#F8FAFD] px-6 py-4">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-500/10 text-[#B91C1C]">
+                <AlertTriangle size={20} />
+              </div>
+              <div className="flex-1">
+                <h3 id="delete-dc-modal-title" className="text-[16px] font-bold text-slate-900">
+                  Eliminar Descripción de Cargo
+                </h3>
+                <p className="mt-0.5 text-xs text-slate-600">
+                  Esta acción eliminará el documento de Firestore de forma permanente.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={deletingDC}
+                onClick={() => setDcToDelete(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700"
+                aria-label="Cerrar"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-3.5 px-6 py-5 text-[13px]">
+              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                <div className="tabular-nums text-xs font-semibold text-[#1E3A8A]">
+                  {dcToDelete.sgiCode} · {dcToDelete.version}
+                </div>
+                <div className="mt-0.5 text-[14.5px] font-bold text-slate-900">{dcToDelete.title}</div>
+                <div className="mt-0.5 text-xs text-slate-500">
+                  {dcToDelete.gerenciaName} · Estatus actual: {dcToDelete.status}
+                </div>
+              </div>
+
+              {linkedPos && (
+                <div className="rounded-xl border border-amber-200 bg-amber-500/[0.06] p-3 text-xs text-[#92400E]">
+                  El cargo <strong>{linkedPos.code} — {linkedPos.title}</strong> permanece activo en el organigrama y volverá automáticamente al estatus <strong>&quot;DC faltante por crear&quot;</strong> en el panel de métricas.
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 bg-[#F8FAFD] px-6 py-3.5">
+              <button
+                type="button"
+                disabled={deletingDC}
+                onClick={() => setDcToDelete(null)}
+                className="inline-flex h-9 items-center rounded-lg border border-slate-200 bg-white px-4 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={deletingDC}
+                onClick={async () => {
+                  setDeletingDC(true);
+                  try {
+                    await onDeleteDC(dcToDelete.id);
+                    if (selectedDcId === dcToDelete.id) {
+                      setSelectedDcId(null);
+                    }
+                    setDcToDelete(null);
+                  } finally {
+                    setDeletingDC(false);
+                  }
+                }}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#B91C1C] px-4 text-[13px] font-semibold text-white transition hover:bg-[#991B1B] disabled:opacity-50"
+              >
+                <Trash2 size={14} />
+                {deletingDC ? 'Eliminando...' : 'Eliminar Descripción de Cargo'}
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    })() : null;
+
   if (currentDC && draft) {
     const isEditing = viewMode === 'edit' && canEditCurrentDC;
     const positionEmployees = state.employees.filter((e) => e.positionId === currentDC.positionId);
@@ -270,7 +378,7 @@ export default function JobDescriptionsModule({
       (e) => e.email.toLowerCase() === user.email.toLowerCase() && e.positionId === currentDC.positionId
     );
     const canManagerValidateNow = Boolean(
-      (isAdmin || (isManager && activeManagerGrant && user.gerenciaId === currentDC.gerenciaId)) &&
+      (isAdmin || (isManager && activeManagerSignGrant && user.gerenciaId === currentDC.gerenciaId)) &&
         !currentDC.managerValidation.validated
     );
 
@@ -458,7 +566,7 @@ export default function JobDescriptionsModule({
                 {saving
                   ? 'Guardando...'
                   : isManager
-                    ? 'Guardar cambios y notificar validación'
+                    ? 'Guardar edición y enviar a Gestión Humana'
                     : 'Guardar Cambios'}
               </button>
             )}
@@ -469,7 +577,18 @@ export default function JobDescriptionsModule({
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 text-xs font-semibold text-white transition hover:bg-[#047857]"
                 onClick={() => setSignAction('manager')}
               >
-                <PenTool size={13} /> Aprobar y devolver a Gestión Humana
+                <PenTool size={13} /> Añadir firma de aprobación
+              </button>
+            )}
+
+            {canDeleteDC && (
+              <button
+                type="button"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 text-xs font-semibold text-[#B91C1C] transition hover:bg-red-50"
+                onClick={() => setDcToDelete(currentDC)}
+                title="Eliminar Descripción de Cargo"
+              >
+                <Trash2 size={13} /> Eliminar
               </button>
             )}
           </div>
@@ -479,19 +598,36 @@ export default function JobDescriptionsModule({
         <ApprovalTimeline entityType="dc" {...getDCLifecycle(draft)} compact={fullscreenReading} />
 
         {isManager &&
-          (activeManagerGrant ? (
+          (activeManagerSignGrant && !currentDC.managerValidation.validated ? (
+            <div className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-500/[0.06] px-4 py-3 text-[13px] text-[#047857]">
+              <div className="flex items-start gap-2.5">
+                <ShieldCheck size={16} className="mt-0.5 shrink-0 text-[#059669]" />
+                <div>
+                  <strong>Paso B activo — Permiso para Firmar DC ({formatRemainingTime(activeManagerSignGrant.expiresAt)}):</strong>{' '}
+                  Gestión Humana revisó y validó el contenido de esta DC. Ya puede añadir su firma de aprobación (&quot;Revisado y Aprobado por&quot;).
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSignAction('manager')}
+                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white hover:bg-[#047857]"
+              >
+                <PenTool size={13} /> Añadir firma de aprobación
+              </button>
+            </div>
+          ) : activeManagerEditGrant ? (
             <div className="no-print flex items-start gap-2.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-4 py-3 text-[13px] text-[#6D28D9]">
               <Clock size={16} className="mt-0.5 shrink-0" />
               <div>
-                <strong>Permiso temporal de edición activo ({formatRemainingTime(activeManagerGrant.expiresAt)}):</strong>{' '}
-                Toda modificación guardada quedará registrada con campo, valor anterior, valor nuevo y marca de fecha/hora visible para Gestión Humana.
+                <strong>Paso A activo — Permiso de Edición ({formatRemainingTime(activeManagerEditGrant.expiresAt)}):</strong>{' '}
+                Edite las funciones, perfil o indicadores y presione <strong>&quot;Guardar edición y enviar a Gestión Humana&quot;</strong>. La firma final (&quot;Revisado y Aprobado por&quot;) se habilitará cuando Gestión Humana valide los cambios.
               </div>
             </div>
           ) : (
             <div className="no-print flex items-start gap-2.5 rounded-lg border border-amber-200 bg-[#FEF3C7] px-4 py-3 text-[13px] text-[#B45309]">
               <Lock size={16} className="mt-0.5 shrink-0" />
               <div>
-                <strong>Modo solo lectura:</strong> No posee un permiso temporal de edición habilitado sobre esta DC.
+                <strong>Modo solo lectura:</strong> Esperando que Gestión Humana habilite edición (Paso A) o firma de aprobación (Paso B) sobre esta DC.
               </div>
             </div>
           ))}
@@ -906,8 +1042,29 @@ export default function JobDescriptionsModule({
               </div>
               {canManagerValidateNow && (
                 <button type="button" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]" onClick={() => setSignAction('manager')}>
-                  <PenTool size={14} /> Aprobar, firmar y devolver a Gestión Humana
+                  <PenTool size={14} /> Añadir firma de aprobación (&quot;Revisado y Aprobado por&quot;)
                 </button>
+              )}
+              {isAdmin && onQuickGrantManagerDCStage && !currentDC.managerValidation.validated && (
+                <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-2.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Flujo por etapas con Gerente
+                  </span>
+                  <button
+                    type="button"
+                    className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3 text-xs font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]"
+                    onClick={() => onQuickGrantManagerDCStage(draft.id, 'gerente_dc_edit')}
+                  >
+                    <Send size={12} /> Paso A · Habilitar edición al Gerente
+                  </button>
+                  <button
+                    type="button"
+                    className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-500/10 px-3 text-xs font-semibold text-[#047857] transition hover:bg-emerald-500/15"
+                    onClick={() => onQuickGrantManagerDCStage(draft.id, 'gerente_dc_sign')}
+                  >
+                    <ShieldCheck size={12} /> Paso B · Validar y habilitar firma al Gerente
+                  </button>
+                </div>
               )}
               {currentUserEmployee && !currentUserEmployee.dcSigned && (
                 <button type="button" className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]" onClick={() => setSignAction('employee')}>
@@ -917,6 +1074,11 @@ export default function JobDescriptionsModule({
               {isAdmin && (
                 <button type="button" className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-medium text-slate-700 transition hover:bg-slate-50" onClick={() => onArchiveAndBumpDC(draft.id)}>
                   <Archive size={13} /> Sellar OBSOLETO y abrir nueva versión
+                </button>
+              )}
+              {canDeleteDC && (
+                <button type="button" className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-[#B91C1C] transition hover:bg-red-50" onClick={() => setDcToDelete(currentDC)}>
+                  <Trash2 size={13} /> Eliminar Descripción de Cargo
                 </button>
               )}
             </div>
@@ -1026,6 +1188,7 @@ export default function JobDescriptionsModule({
             }
           }}
         />
+        {deleteDCModal}
       </div>
     );
   }
@@ -1074,7 +1237,7 @@ export default function JobDescriptionsModule({
         </div>
         {!isManager && (
           <select className="w-68 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#1D4ED8] focus:outline-none" value={filterGerencia} onChange={(e) => setFilterGerencia(e.target.value)}>
-            <option value="all">Todas las gerencias (8)</option>
+            <option value="all">Todas las gerencias ({state.gerencias.length})</option>
             {state.gerencias.map((g) => <option key={g.id} value={g.id}>{g.sigla} — {g.name}</option>)}
           </select>
         )}
@@ -1133,8 +1296,11 @@ export default function JobDescriptionsModule({
                 visibleDCs.map((dc) => {
                   const occTotal = state.employees.filter((e) => e.positionId === dc.positionId).length;
                   const signedCount = dc.collaboratorSignatures.length;
-                  const managerGrant = isManager
-                    ? getActiveManagerGrantForDC(state.temporaryAccess, user.email, dc.id, user.uid)
+                  const editGrant = isManager
+                    ? getActiveManagerEditGrantForDC(state.temporaryAccess, user.email, dc.id, user.uid)
+                    : undefined;
+                  const signGrant = isManager
+                    ? getActiveManagerSignGrantForDC(state.temporaryAccess, user.email, dc.id, user.uid)
                     : undefined;
 
                   return (
@@ -1153,9 +1319,14 @@ export default function JobDescriptionsModule({
                       <td className="px-4 py-3.5">
                         <div className="flex flex-col items-start gap-1">
                           <StatusBadge status={dc.status} />
-                          {managerGrant && (
+                          {editGrant && (
                             <span className="tabular-nums inline-flex items-center gap-1 rounded-full border border-[#DDD6FE] bg-[#F5F3FF] px-2 py-0.5 text-[11px] font-semibold text-[#6D28D9]">
-                              <Clock size={11} /> Edición ({formatRemainingTime(managerGrant.expiresAt)})
+                              <Clock size={11} /> Paso A · Edición ({formatRemainingTime(editGrant.expiresAt)})
+                            </span>
+                          )}
+                          {signGrant && !dc.managerValidation.validated && (
+                            <span className="tabular-nums inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-[#047857]">
+                              <PenTool size={11} /> Paso B · Firma ({formatRemainingTime(signGrant.expiresAt)})
                             </span>
                           )}
                         </div>
@@ -1165,14 +1336,25 @@ export default function JobDescriptionsModule({
                         <div className="mt-0.5 text-slate-600">Ocupantes: <strong className={signedCount === occTotal && occTotal > 0 ? 'text-[#047857]' : ''}>{signedCount}/{occTotal}</strong></div>
                       </td>
                       <td className="px-4 py-3.5">
-                        <div className="flex gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3 text-xs font-semibold text-white transition hover:bg-[#1E3A8A]" onClick={() => setSelectedDcId(dc.id)}>
-                            {isAdmin || managerGrant ? <Edit3 size={13} /> : <Eye size={13} />}
-                            {isAdmin || managerGrant ? 'Abrir' : 'Ver'}
+                            {isAdmin || editGrant ? <Edit3 size={13} /> : signGrant && !dc.managerValidation.validated ? <PenTool size={13} /> : <Eye size={13} />}
+                            {isAdmin || editGrant ? 'Abrir' : signGrant && !dc.managerValidation.validated ? 'Firmar' : 'Ver'}
                           </button>
                           {permissions.canDownloadFiles && (
                             <button type="button" className="inline-flex h-8 items-center rounded-lg border border-[#D1FAE5] bg-[#ECFDF5] px-2.5 text-[#047857] transition hover:bg-[#D1FAE5]" onClick={() => exportDCToPdf(dc, permissions)} title="Descargar PDF oficial">
                               <Download size={13} />
+                            </button>
+                          )}
+                          {canDeleteDC && (
+                            <button
+                              type="button"
+                              className="inline-flex h-8 items-center rounded-lg border border-red-200 bg-white px-2.5 text-[#B91C1C] transition hover:bg-red-50"
+                              onClick={() => setDcToDelete(dc)}
+                              title={`Eliminar ${dc.sgiCode}`}
+                              aria-label={`Eliminar Descripción de Cargo ${dc.title}`}
+                            >
+                              <Trash2 size={13} />
                             </button>
                           )}
                         </div>
@@ -1185,6 +1367,7 @@ export default function JobDescriptionsModule({
           </table>
         </div>
       </div>
+      {deleteDCModal}
     </div>
   );
 }

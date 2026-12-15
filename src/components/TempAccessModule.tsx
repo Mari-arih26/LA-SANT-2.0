@@ -57,6 +57,7 @@ export interface NewTempAccessInput {
   targetName: string;
   targetRole: RoleId;
   employeeId?: string | null;
+  gerenciaId?: string | null;
   dcId: string;
   dcTitle: string;
   gerenciaName: string;
@@ -175,10 +176,12 @@ export default function TempAccessModule({
   const [emailPreviewInput, setEmailPreviewInput] = useState<CorporateEmailInput | null>(null);
   const [emailCopied, setEmailCopied] = useState(false);
 
-  // --- Tab 2: Ventanas de Acceso Temporal ---
-  const [grantType, setGrantType] = useState<TempAccessType>('gerente_dc_edit');
+  // --- Tab 2: Ventanas de Acceso Temporal por Etapas ---
+  const [grantType, setGrantType] = useState<TempAccessType>('gerente_org_sign');
   const [selectedTargetEmail, setSelectedTargetEmail] = useState('');
+  const [selectedGerenciaForGrant, setSelectedGerenciaForGrant] = useState(state.gerencias[0]?.id ?? '');
   const [selectedDcId, setSelectedDcId] = useState(state.jobDescriptions[0]?.id ?? '');
+  const [selectedDcIds, setSelectedDcIds] = useState<string[]>([]);
   const [durationHours, setDurationHours] = useState(48);
   const [reason, setReason] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -339,7 +342,7 @@ export default function TempAccessModule({
   const managerTargets = useMemo(() => {
     const map = new Map<
       string,
-      { uid?: string; email: string; name: string; label: string; gerenciaName: string }
+      { uid?: string; email: string; name: string; label: string; gerenciaId: string; gerenciaName: string }
     >();
     for (const u of state.users) {
       if (u.role === ROLES.GERENTE_AREA && u.active !== false) {
@@ -349,6 +352,7 @@ export default function TempAccessModule({
           email: u.email.toLowerCase(),
           name: u.displayName,
           label: `${u.displayName} (${ger?.name ?? u.title}) · ${u.email}`,
+          gerenciaId: u.gerenciaId ?? ger?.id ?? '',
           gerenciaName: ger?.name ?? 'Gerencia',
         });
       }
@@ -365,6 +369,7 @@ export default function TempAccessModule({
           email: key,
           name: g.managerName,
           label: `${g.managerName} (${g.name}) — sin cuenta registrada`,
+          gerenciaId: g.id,
           gerenciaName: g.name,
         });
       }
@@ -542,30 +547,88 @@ export default function TempAccessModule({
     }
   };
 
+  const selectedManagerTarget = useMemo(
+    () => managerTargets.find((m) => m.email === selectedTargetEmail) ?? null,
+    [managerTargets, selectedTargetEmail]
+  );
+
+  const dcsForSelectedManager = useMemo(() => {
+    const gerId = selectedManagerTarget?.gerenciaId;
+    if (!gerId) return state.jobDescriptions;
+    const areaDCs = state.jobDescriptions.filter((d) => d.gerenciaId === gerId);
+    return areaDCs.length > 0 ? areaDCs : state.jobDescriptions;
+  }, [state.jobDescriptions, selectedManagerTarget?.gerenciaId]);
+
+  const toggleDcSelection = (dcId: string) => {
+    setSelectedDcIds((prev) =>
+      prev.includes(dcId) ? prev.filter((id) => id !== dcId) : [...prev, dcId]
+    );
+  };
+
   const handleCreateGrant = (e: React.FormEvent) => {
     e.preventDefault();
-    if (grantType === 'gerente_dc_edit') {
+    if (grantType === 'gerente_org_sign') {
       const target = managerTargets.find((m) => m.email === selectedTargetEmail) ?? managerTargets[0];
-      const dc = state.jobDescriptions.find((d) => d.id === selectedDcId) ?? state.jobDescriptions[0];
-      if (!target || !dc) {
-        onToast?.('Cargue la nómina y cree al menos una Descripción de Cargo antes de otorgar permisos.');
+      const ger =
+        state.gerencias.find((g) => g.id === (selectedGerenciaForGrant || target?.gerenciaId)) ??
+        state.gerencias[0];
+      if (!target || !ger) {
+        onToast?.('Cargue la nómina y registre un Gerente de Área antes de otorgar el permiso de organigrama.');
         return;
       }
       onGrantAccess({
-        type: 'gerente_dc_edit',
+        type: 'gerente_org_sign',
         targetUid: target.uid ?? null,
         targetEmail: target.email,
         targetName: target.name,
         targetRole: ROLES.GERENTE_AREA,
-        dcId: dc.id,
-        dcTitle: dc.title,
-        gerenciaName: target.gerenciaName,
+        gerenciaId: ger.id,
+        dcId: ger.id,
+        dcTitle: `Organigrama ${ger.fullCode} · ${ger.name}`,
+        gerenciaName: ger.name,
         durationHours: Number(durationHours),
-        reason: reason.trim() || 'Revisión técnica y validación gerencial de Descripción de Cargo.',
+        reason:
+          reason.trim() ||
+          'Permiso 1: Revisión y firma digital de validación del Organigrama de su gerencia.',
       });
+    } else if (grantType === 'gerente_dc_edit' || grantType === 'gerente_dc_sign') {
+      const target = managerTargets.find((m) => m.email === selectedTargetEmail) ?? managerTargets[0];
+      const chosenIds =
+        selectedDcIds.length > 0
+          ? selectedDcIds
+          : selectedDcId
+            ? [selectedDcId]
+            : dcsForSelectedManager[0]
+              ? [dcsForSelectedManager[0].id]
+              : [];
+      const chosenDCs = state.jobDescriptions.filter((d) => chosenIds.includes(d.id));
+      if (!target || chosenDCs.length === 0) {
+        onToast?.('Seleccione un Gerente de Área y al menos una Descripción de Cargo.');
+        return;
+      }
+      for (const dc of chosenDCs) {
+        onGrantAccess({
+          type: grantType,
+          targetUid: target.uid ?? null,
+          targetEmail: target.email,
+          targetName: target.name,
+          targetRole: ROLES.GERENTE_AREA,
+          gerenciaId: dc.gerenciaId,
+          dcId: dc.id,
+          dcTitle: dc.title,
+          gerenciaName: dc.gerenciaName || target.gerenciaName,
+          durationHours: Number(durationHours),
+          reason:
+            reason.trim() ||
+            (grantType === 'gerente_dc_edit'
+              ? 'Paso A: Edición de funciones, perfil e indicadores para revisión de Gestión Humana.'
+              : 'Paso B: Revisión final y firma de aprobación ("Revisado y Aprobado por") tras validación de Gestión Humana.'),
+        });
+      }
+      setSelectedDcIds([]);
     } else {
       const target = employeeTargets.find((emp) => emp.email === selectedTargetEmail) ?? employeeTargets[0];
-      const dc = state.jobDescriptions.find((d) => d.id === (target?.dcId || selectedDcId));
+      const dc = state.jobDescriptions.find((d) => d.id === (selectedDcId || target?.dcId));
       if (!target || !dc) {
         onToast?.('El colaborador seleccionado no tiene una Descripción de Cargo montada aún.');
         return;
@@ -577,9 +640,10 @@ export default function TempAccessModule({
         targetName: target.name,
         targetRole: ROLES.COLABORADOR,
         employeeId: target.employeeId,
+        gerenciaId: dc.gerenciaId,
         dcId: dc.id,
         dcTitle: dc.title,
-        gerenciaName: target.gerenciaName,
+        gerenciaName: dc.gerenciaName || target.gerenciaName,
         durationHours: Number(durationHours),
         reason: reason.trim() || 'Lectura oficial y firma digital de aceptación en recuadro Ocupante.',
       });
@@ -1020,67 +1084,105 @@ export default function TempAccessModule({
           )}
         </div>
       ) : (
-        /* TAB 2: Accesos Temporales a Documentos */
+        /* TAB 2: Accesos Temporales por Etapas (Gerente y Colaborador) */
         <div className="flex flex-col gap-6">
           <div className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="text-[15px] font-semibold text-slate-900">
-              Habilitar ventana temporal sobre una Descripción de Cargo
+              Habilitar permiso temporal por etapas (Organigrama y Descripciones de Cargo)
             </h2>
             <p className="mt-0.5 text-[12.5px] text-slate-500">
-              Al otorgar el permiso, el gerente o colaborador recibe una notificación interna inmediata con enlace directo al documento.
+              Cada permiso envía una notificación en campana y un mensaje interno con enlace directo al documento habilitado.
             </p>
 
             <form onSubmit={handleCreateGrant} className="mt-4 flex flex-col gap-4">
-              <div className="inline-flex w-fit rounded-lg bg-slate-100 p-1" role="tablist">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGrantType('gerente_dc_edit');
-                    setSelectedTargetEmail('');
-                  }}
-                  className={`h-8 rounded-md px-3 text-xs font-medium transition-colors ${
-                    grantType === 'gerente_dc_edit'
-                      ? 'bg-white text-[#1E3A8A] shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Validación / Edición DC (Gerente)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGrantType('colaborador_dc_sign');
-                    setSelectedTargetEmail('');
-                  }}
-                  className={`h-8 rounded-md px-3 text-xs font-medium transition-colors ${
-                    grantType === 'colaborador_dc_sign'
-                      ? 'bg-white text-[#1E3A8A] shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Firma Digital DC (Colaborador)
-                </button>
+              {/* Selector de 4 etapas diferenciadas */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4" role="tablist">
+                {(
+                  [
+                    {
+                      id: 'gerente_org_sign' as TempAccessType,
+                      badge: 'Gerente · Permiso 1',
+                      title: 'Validar y Firmar Organigrama',
+                      desc: 'Habilita firma digital del organigrama de su área.',
+                      activeCls: 'border-[#1D4ED8] bg-blue-500/[0.06] text-[#1E3A8A]',
+                    },
+                    {
+                      id: 'gerente_dc_edit' as TempAccessType,
+                      badge: 'Gerente · Permiso 2A',
+                      title: 'Editar DC (sin firma)',
+                      desc: 'Edita 1 o varias DC y las envía a Gestión Humana.',
+                      activeCls: 'border-[#7C3AED] bg-violet-500/[0.06] text-[#6D28D9]',
+                    },
+                    {
+                      id: 'gerente_dc_sign' as TempAccessType,
+                      badge: 'Gerente · Permiso 2B',
+                      title: 'Firmar Aprobación DC',
+                      desc: 'Tras revisión de GH, habilita "Revisado y Aprobado por".',
+                      activeCls: 'border-[#059669] bg-emerald-500/[0.06] text-[#047857]',
+                    },
+                    {
+                      id: 'colaborador_dc_sign' as TempAccessType,
+                      badge: 'Colaborador',
+                      title: 'Solo Lectura y Firma DC',
+                      desc: 'Acceso exclusivo a su DC sin edición ni otras áreas.',
+                      activeCls: 'border-[#059669] bg-emerald-500/[0.06] text-[#047857]',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const selected = grantType === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => {
+                        setGrantType(opt.id);
+                        setSelectedTargetEmail('');
+                        setSelectedDcIds([]);
+                      }}
+                      className={`flex flex-col rounded-xl border p-3 text-left transition ${
+                        selected
+                          ? `${opt.activeCls} shadow-2xs`
+                          : 'border-slate-200 bg-[#F8FAFC] text-slate-700 hover:bg-white'
+                      }`}
+                    >
+                      <span className="text-[11px] font-semibold uppercase tracking-wide opacity-80">
+                        {opt.badge}
+                      </span>
+                      <span className="mt-0.5 text-[13px] font-bold">{opt.title}</span>
+                      <span className="mt-1 text-[11.5px] leading-snug text-slate-600">{opt.desc}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="grid grid-cols-1 gap-3.5 md:grid-cols-[1.2fr_1.2fr_180px]">
                 <div>
                   <label className="text-[13px] font-medium text-slate-800">
-                    {grantType === 'gerente_dc_edit' ? 'Gerente de Área' : 'Colaborador'}
+                    {grantType === 'colaborador_dc_sign' ? 'Colaborador' : 'Gerente de Área'}
                   </label>
                   <select
                     className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
                     value={selectedTargetEmail}
                     onChange={(e) => {
-                      setSelectedTargetEmail(e.target.value);
+                      const val = e.target.value;
+                      setSelectedTargetEmail(val);
+                      setSelectedDcIds([]);
                       if (grantType === 'colaborador_dc_sign') {
-                        const found = employeeTargets.find((t) => t.email === e.target.value);
+                        const found = employeeTargets.find((t) => t.email === val);
                         if (found?.dcId) setSelectedDcId(found.dcId);
+                      } else {
+                        const foundMgr = managerTargets.find((m) => m.email === val);
+                        if (foundMgr?.gerenciaId) {
+                          setSelectedGerenciaForGrant(foundMgr.gerenciaId);
+                        }
                       }
                     }}
                     required
                   >
                     <option value="">Seleccione destinatario...</option>
-                    {(grantType === 'gerente_dc_edit' ? managerTargets : employeeTargets).map((t) => (
+                    {(grantType === 'colaborador_dc_sign' ? employeeTargets : managerTargets).map((t) => (
                       <option key={t.email} value={t.email}>
                         {t.label}
                       </option>
@@ -1088,25 +1190,104 @@ export default function TempAccessModule({
                   </select>
                 </div>
 
-                <div>
-                  <label className="text-[13px] font-medium text-slate-800">Descripción de Cargo</label>
-                  <select
-                    className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
-                    value={selectedDcId}
-                    onChange={(e) => setSelectedDcId(e.target.value)}
-                    required
-                  >
-                    {state.jobDescriptions.length === 0 ? (
-                      <option value="">Sin DC creadas todavía</option>
-                    ) : (
-                      state.jobDescriptions.map((dc) => (
-                        <option key={dc.id} value={dc.id}>
-                          {dc.sgiCode} · {dc.title} ({dc.version})
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
+                {grantType === 'gerente_org_sign' ? (
+                  <div>
+                    <label className="text-[13px] font-medium text-slate-800">Organigrama de Gerencia</label>
+                    <select
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                      value={selectedGerenciaForGrant}
+                      onChange={(e) => setSelectedGerenciaForGrant(e.target.value)}
+                      required
+                    >
+                      {state.gerencias.length === 0 ? (
+                        <option value="">Sin gerencias cargadas todavía</option>
+                      ) : (
+                        state.gerencias.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.fullCode} · {g.name} ({g.managerValidation.validated ? 'Ya firmado' : 'Pendiente'})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                ) : grantType === 'colaborador_dc_sign' ? (
+                  <div>
+                    <label className="text-[13px] font-medium text-slate-800">Descripción de Cargo asignada</label>
+                    <select
+                      className="mt-1 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
+                      value={selectedDcId}
+                      onChange={(e) => setSelectedDcId(e.target.value)}
+                      required
+                    >
+                      {state.jobDescriptions.length === 0 ? (
+                        <option value="">Sin DC creadas todavía</option>
+                      ) : (
+                        state.jobDescriptions.map((dc) => (
+                          <option key={dc.id} value={dc.id}>
+                            {dc.sgiCode} · {dc.title} ({dc.version})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[13px] font-medium text-slate-800">
+                        Descripciones de Cargo ({selectedDcIds.length || 0} seleccionada{selectedDcIds.length === 1 ? '' : 's'})
+                      </label>
+                      {dcsForSelectedManager.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedDcIds(
+                              selectedDcIds.length === dcsForSelectedManager.length
+                                ? []
+                                : dcsForSelectedManager.map((d) => d.id)
+                            )
+                          }
+                          className="text-xs font-medium text-[#2563EB] hover:underline"
+                        >
+                          {selectedDcIds.length === dcsForSelectedManager.length ? 'Limpiar' : 'Seleccionar todas'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="mt-1 max-h-36 overflow-y-auto rounded-lg border border-slate-300 bg-white p-2">
+                      {dcsForSelectedManager.length === 0 ? (
+                        <div className="px-2 py-2 text-xs text-slate-500">Sin DC creadas todavía</div>
+                      ) : (
+                        <div className="flex flex-col gap-1">
+                          {dcsForSelectedManager.map((dc) => {
+                            const checked = selectedDcIds.includes(dc.id);
+                            return (
+                              <label
+                                key={dc.id}
+                                className={`flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-xs transition ${
+                                  checked ? 'bg-blue-500/[0.08] text-[#1E3A8A]' : 'hover:bg-slate-50 text-slate-700'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2 truncate">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleDcSelection(dc.id)}
+                                    className="h-3.5 w-3.5 rounded border-slate-300"
+                                  />
+                                  <span className="truncate font-medium">
+                                    {dc.sgiCode} · {dc.title}
+                                  </span>
+                                </span>
+                                <span className="shrink-0 text-[11px] text-slate-500">
+                                  {dc.managerChangeLogs.length > 0 ? 'Editada' : dc.status}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="text-[13px] font-medium text-slate-800">Duración</label>
@@ -1129,7 +1310,15 @@ export default function TempAccessModule({
                   <label className="text-[13px] font-medium text-slate-800">Instrucción para el usuario</label>
                   <input
                     className="mt-1 h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#1E3A8A] focus:outline-none"
-                    placeholder="Ej. Validar actualizaciones técnicas antes de emitir versión vigente"
+                    placeholder={
+                      grantType === 'gerente_org_sign'
+                        ? 'Ej. Revise la estructura de su gerencia y estampe su firma digital de validación'
+                        : grantType === 'gerente_dc_edit'
+                          ? 'Ej. Actualice funciones y perfil del cargo y devuélvalo a Gestión Humana'
+                          : grantType === 'gerente_dc_sign'
+                            ? 'Ej. Cambios validados por GH; añada su firma de aprobación final'
+                            : 'Ej. Lea su Descripción de Cargo y registre su firma de aceptación'
+                    }
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                   />
@@ -1138,7 +1327,7 @@ export default function TempAccessModule({
                   type="submit"
                   className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-4 text-[13.5px] font-semibold text-white transition-colors hover:bg-[#172554]"
                 >
-                  <Plus size={15} /> Otorgar acceso y notificar
+                  <Plus size={15} /> Otorgar permiso y notificar
                 </button>
               </div>
             </form>
@@ -1179,8 +1368,8 @@ export default function TempAccessModule({
                 <table className="w-full border-collapse text-[13.5px]">
                   <thead>
                     <tr className="border-b border-slate-200 bg-[#F8FAFC] text-left text-[12.5px] font-medium text-slate-600">
-                      <th className="px-5 py-3">Destinatario</th>
-                      <th className="px-4 py-3">Descripción de Cargo</th>
+                      <th className="px-5 py-3">Destinatario y Etapa</th>
+                      <th className="px-4 py-3">Documento / Organigrama</th>
                       <th className="px-4 py-3">Token y vigencia</th>
                       <th className="px-4 py-3">Estado</th>
                       <th className="px-5 py-3 text-right">Acciones</th>
@@ -1190,13 +1379,22 @@ export default function TempAccessModule({
                     {filteredGrants.map((grant) => {
                       const active = isGrantActive(grant);
                       const statusLabel = !grant.active ? 'Revocado' : active ? 'Activo' : 'Acceso vencido';
+                      const stagePill =
+                        grant.type === 'gerente_org_sign'
+                          ? { label: 'Permiso 1 · Firma Organigrama', cls: 'border-blue-200 bg-blue-500/10 text-[#1E3A8A]' }
+                          : grant.type === 'gerente_dc_edit'
+                            ? { label: 'Paso A · Edición DC (Gerente)', cls: 'border-violet-200 bg-violet-500/10 text-[#6D28D9]' }
+                            : grant.type === 'gerente_dc_sign'
+                              ? { label: 'Paso B · Firma DC (Gerente)', cls: 'border-emerald-200 bg-emerald-500/10 text-[#047857]' }
+                              : { label: 'Lectura y Firma DC (Colaborador)', cls: 'border-emerald-200 bg-emerald-500/10 text-[#047857]' };
                       return (
                         <tr key={grant.id} className="hover:bg-slate-50/70">
                           <td className="px-5 py-3.5">
                             <div className="font-semibold text-slate-900">{grant.targetName}</div>
-                            <div className="text-xs text-slate-500">
-                              {grant.targetEmail} · {grant.type === 'gerente_dc_edit' ? 'Edición Gerente' : 'Firma Colaborador'}
-                            </div>
+                            <div className="text-xs text-slate-500">{grant.targetEmail}</div>
+                            <span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[11px] font-semibold ${stagePill.cls}`}>
+                              {stagePill.label}
+                            </span>
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="font-medium text-slate-800">{grant.dcTitle}</div>
