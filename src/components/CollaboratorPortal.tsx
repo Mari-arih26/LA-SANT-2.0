@@ -19,14 +19,21 @@ export default function CollaboratorPortal({
 }: CollaboratorPortalProps) {
   const [showSignModal, setShowSignModal] = useState(false);
 
-  const activeGrant = getActiveCollaboratorGrant(state.temporaryAccess, user.email);
+  const activeGrant = getActiveCollaboratorGrant(
+    state.temporaryAccess,
+    user.email,
+    user.uid,
+    user.employeeId
+  );
   const employee = state.employees.find(
     (e) =>
       (user.employeeId && e.id === user.employeeId) ||
+      (activeGrant?.employeeId && e.id === activeGrant.employeeId) ||
       e.email.toLowerCase() === user.email.toLowerCase()
   );
   const assignedDC = activeGrant
-    ? state.jobDescriptions.find((d) => d.id === activeGrant.dcId)
+    ? state.jobDescriptions.find((d) => d.id === activeGrant.dcId) ??
+      (employee ? state.jobDescriptions.find((d) => d.positionId === employee.positionId) : undefined)
     : employee
       ? state.jobDescriptions.find((d) => d.positionId === employee.positionId)
       : user.positionId
@@ -34,7 +41,10 @@ export default function CollaboratorPortal({
         : undefined;
 
   const existingSignature = assignedDC?.collaboratorSignatures.find(
-    (s) => s.email.toLowerCase() === user.email.toLowerCase() || (employee && s.employeeId === employee.id)
+    (s) =>
+      s.email.toLowerCase() === user.email.toLowerCase() ||
+      (employee && s.employeeId === employee.id) ||
+      (activeGrant?.employeeId && s.employeeId === activeGrant.employeeId)
   );
 
   if (!activeGrant || !assignedDC) {

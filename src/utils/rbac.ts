@@ -265,12 +265,15 @@ export function isGrantActive(grant: TemporaryAccessGrant | null | undefined, no
 export function getActiveManagerGrantForDC(
   grants: TemporaryAccessGrant[],
   userEmail: string,
-  dcId: string
+  dcId: string,
+  userUid?: string
 ): TemporaryAccessGrant | undefined {
+  const cleanEmail = userEmail.trim().toLowerCase();
   return grants.find(
     (g) =>
       g.type === 'gerente_dc_edit' &&
-      g.targetEmail.toLowerCase() === userEmail.toLowerCase() &&
+      ((userUid && g.targetUid === userUid) ||
+        g.targetEmail.trim().toLowerCase() === cleanEmail) &&
       g.dcId === dcId &&
       isGrantActive(g)
   );
@@ -278,12 +281,17 @@ export function getActiveManagerGrantForDC(
 
 export function getActiveCollaboratorGrant(
   grants: TemporaryAccessGrant[],
-  userEmail: string
+  userEmail: string,
+  userUid?: string,
+  employeeId?: string
 ): TemporaryAccessGrant | undefined {
+  const cleanEmail = userEmail.trim().toLowerCase();
   return grants.find(
     (g) =>
       g.type === 'colaborador_dc_sign' &&
-      g.targetEmail.toLowerCase() === userEmail.toLowerCase() &&
+      ((userUid && g.targetUid === userUid) ||
+        g.targetEmail.trim().toLowerCase() === cleanEmail ||
+        (employeeId && g.employeeId === employeeId)) &&
       isGrantActive(g)
   );
 }

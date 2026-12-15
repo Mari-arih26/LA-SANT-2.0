@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Building2,
   Network,
@@ -27,6 +27,7 @@ import {
   Maximize,
   SlidersHorizontal,
   Move,
+  Send,
 } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import StatusBadge from './StatusBadge';
@@ -60,10 +61,13 @@ interface OrgChartModuleProps {
   user: UserProfile;
   state: AppState;
   permissions: RolePermissions;
+  initialGerenciaId?: string | null;
+  onClearInitialGerencia?: () => void;
   onOpenDC: (dcId: string) => void;
   onCreateDCForPosition: (pos: Position) => void;
   onValidateOrgChart: (gerenciaId: string, sigPayload: SignaturePayload) => Promise<void>;
   onPublishOrgChartVersion: (gerenciaId: string) => void;
+  onRequestOrgChartValidation?: (gerenciaId: string) => void;
   onAddPosition: (pos: Omit<Position, 'id' | 'dcId'>) => void;
   onUpdateSalary: (positionId: string, salary: SalaryOffer) => void;
   onToast?: (msg: string) => void;
@@ -92,10 +96,13 @@ export default function OrgChartModule({
   user,
   state,
   permissions,
+  initialGerenciaId,
+  onClearInitialGerencia,
   onOpenDC,
   onCreateDCForPosition,
   onValidateOrgChart,
   onPublishOrgChartVersion,
+  onRequestOrgChartValidation,
   onAddPosition,
   onUpdateSalary,
   onToast,
@@ -106,8 +113,23 @@ export default function OrgChartModule({
     : state.gerencias;
 
   const [selectedGerenciaId, setSelectedGerenciaId] = useState<string>(
-    isManager && user.gerenciaId ? user.gerenciaId : 'ger-ggcr'
+    initialGerenciaId || (isManager && user.gerenciaId ? user.gerenciaId : (state.gerencias[0]?.id ?? 'ger-ggcr'))
   );
+
+  useEffect(() => {
+    if (isManager && user.gerenciaId) {
+      setSelectedGerenciaId(user.gerenciaId);
+    }
+  }, [isManager, user.gerenciaId]);
+
+  useEffect(() => {
+    if (initialGerenciaId) {
+      if (!isManager || initialGerenciaId === user.gerenciaId) {
+        setSelectedGerenciaId(initialGerenciaId);
+      }
+      onClearInitialGerencia?.();
+    }
+  }, [initialGerenciaId, isManager, user.gerenciaId, onClearInitialGerencia]);
   const [viewMode, setViewMode] = useState<OrgViewMode>('hybrid_gerencial');
   const [palette, setPalette] = useState<OrgPalette>('institucional');
   const [cardStyle, setCardStyle] = useState<OrgCardStyle>('clasico');
@@ -817,13 +839,26 @@ export default function OrgChartModule({
                 </span>
               )}
 
+              {permissions.canManageOrgChart &&
+                onRequestOrgChartValidation &&
+                !currentGerencia.managerValidation.validated && (
+                  <button
+                    type="button"
+                    className="no-print inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DDD6FE] bg-[#F5F3FF] px-3 text-xs font-semibold text-[#6D28D9] transition hover:bg-[#EDE9FE]"
+                    onClick={() => onRequestOrgChartValidation(currentGerencia.id)}
+                  >
+                    <Send size={13} /> Solicitar validación al Gerente
+                  </button>
+                )}
+
               {canSignCurrentOrg && (
                 <button
                   type="button"
                   className="no-print inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#059669] px-3 text-xs font-semibold text-white transition hover:bg-[#047857]"
                   onClick={() => setShowSignModal(true)}
                 >
-                  <PenTool size={13} /> Revisar y Firmar
+                  <PenTool size={13} />{' '}
+                  {isManager ? 'Aprobar, firmar y devolver a Gestión Humana' : 'Revisar y Firmar'}
                 </button>
               )}
 

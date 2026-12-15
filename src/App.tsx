@@ -23,7 +23,8 @@ import {
   isUserAccessExpired,
 } from './utils/rbac';
 import {
-  loadAllCollections,
+  createBlankAppState,
+  subscribeToRoleCollections,
   saveLocalState,
   resetLocalDemoState,
   restoreSavedSession,
@@ -112,6 +113,70 @@ function bumpVersion(verStr = 'v.1'): string {
   return 'v.2';
 }
 
+interface RealRecipient {
+  uid?: string;
+  email: string;
+  name: string;
+  role?: RoleId;
+}
+
+function getRealAdminRecipients(users: UserProfile[], excludeEmail?: string): RealRecipient[] {
+  const cleanExclude = (excludeEmail ?? '').trim().toLowerCase();
+  return users
+    .filter(
+      (u) =>
+        u.role === ROLES.ADMIN_PLANIFICACION &&
+        u.active !== false &&
+        u.email.trim().toLowerCase() !== cleanExclude
+    )
+    .map((u) => ({
+      uid: u.uid,
+      email: u.email.trim().toLowerCase(),
+      name: u.displayName,
+      role: u.role,
+    }));
+}
+
+function getRealGerenteRecipients(
+  users: UserProfile[],
+  gerenciaId: string,
+  fallback?: { email?: string; name?: string }
+): RealRecipient[] {
+  const registered = users.filter(
+    (u) => u.role === ROLES.GERENTE_AREA && u.active !== false && u.gerenciaId === gerenciaId
+  );
+  if (registered.length > 0) {
+    return registered.map((u) => ({
+      uid: u.uid,
+      email: u.email.trim().toLowerCase(),
+      name: u.displayName,
+      role: u.role,
+    }));
+  }
+  if (fallback?.email) {
+    const clean = fallback.email.trim().toLowerCase();
+    const byEmail = users.find((u) => u.email.trim().toLowerCase() === clean && u.active !== false);
+    if (byEmail) {
+      return [
+        {
+          uid: byEmail.uid,
+          email: clean,
+          name: byEmail.displayName,
+          role: byEmail.role,
+        },
+      ];
+    }
+    return [
+      {
+        email: clean,
+        name: fallback.name || 'Gerente de Área',
+        role: ROLES.GERENTE_AREA,
+      },
+    ];
+  }
+  return [];
+}
+
 export default function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
@@ -119,6 +184,8 @@ export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [activeRoute, setActiveRoute] = useState<ModuleRoute>('dashboard');
   const [selectedDcToOpen, setSelectedDcToOpen] = useState<string | null>(null);
+  const [selectedGerenciaToOpen, setSelectedGerenciaToOpen] = useState<string | null>(null);
+  const [selectedThreadToOpen, setSelectedThreadToOpen] = useState<string | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
@@ -158,7 +225,6 @@ export default function App() {
       if (restoredUser) {
         setSessionNotice(null);
         setActiveRoute(ROLE_META[restoredUser.role]?.defaultRoute ?? 'dashboard');
-        loadAllCollections().then((data) => setState(data));
       } else {
         setState(null);
       }
@@ -169,6 +235,32 @@ export default function App() {
       unsub();
     };
   }, []);
+
+  // Suscripción en tiempo real (`onSnapshot`) acotada estrictamente al rol y gerencia del usuario activo
+  useEffect(() => {
+    if (!user) {
+      setState(null);
+      return;
+    }
+    const unsub = subscribeToRoleCollections(
+      user,
+      (updater) => {
+        setState((prev) => updater(prev ?? createBlankAppState([])));
+      },
+      undefined,
+      (freshProfile) => {
+        if (freshProfile.active === false || isUserAccessExpired(freshProfile.accessExpiresAt)) {
+          void logoutSession();
+          setUser(null);
+          setState(null);
+          setSessionNotice('Tu vigencia de acceso fue modificada o ha finalizado.');
+          return;
+        }
+        setUser(freshProfile);
+      }
+    );
+    return () => unsub();
+  }, [user?.uid, user?.role, user?.gerenciaId, user?.positionId, user?.employeeId]);
 
   // Verificación periódica de expiración para usuarios con vigencia temporal (ej. Auditores)
   useEffect(() => {
@@ -215,6 +307,7 @@ export default function App() {
   };
 
   const createInternalNotification = (payload: {
+    recipientUid?: string;
     recipientEmail: string;
     recipientRole?: RoleId;
     category: NotificationCategory;
@@ -224,12 +317,15 @@ export default function App() {
     targetId?: string;
   }): InternalNotification | null => {
     if (!user) return null;
+    const cleanRecipient = payload.recipientEmail.trim().toLowerCase();
     const notif: InternalNotification = {
-      id: `ntf-${Date.now()}-${Math.floor(Math.random() * 999)}`,
-      recipientEmail: payload.recipientEmail.toLowerCase(),
+      id: `ntf-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+      recipientUid: payload.recipientUid,
+      recipientEmail: cleanRecipient,
       recipientRole: payload.recipientRole,
+      senderUid: user.uid,
       senderName: user.displayName,
-      senderEmail: user.email,
+      senderEmail: user.email.trim().toLowerCase(),
       senderRole: user.role,
       category: payload.category,
       title: payload.title,
@@ -243,19 +339,84 @@ export default function App() {
     return notif;
   };
 
+  /**
+   * Dispara en tiempo real BOTH una notificación (campana) AND un mensaje en Mensajería Interna
+   * con enlace directo al documento para cada destinatario real en Firestore.
+   */
+  const dispatchBidirectionalAlerts = (payload: {
+    recipients: RealRecipient[];
+    category: NotificationCategory;
+    title: string;
+    body: string;
+    route: ModuleRoute;
+    targetId?: string;
+    actionLabel?: string;
+  }): { notifications: InternalNotification[]; messages: InternalMessage[] } => {
+    if (!user) return { notifications: [], messages: [] };
+    const myEmail = user.email.trim().toLowerCase();
+    const seen = new Set<string>();
+    const outNotifs: InternalNotification[] = [];
+    const outMessages: InternalMessage[] = [];
+    const now = new Date().toISOString();
+
+    for (const r of payload.recipients) {
+      const cleanEmail = r.email.trim().toLowerCase();
+      if (!cleanEmail || cleanEmail === myEmail || seen.has(cleanEmail)) continue;
+      seen.add(cleanEmail);
+
+      const notif = createInternalNotification({
+        recipientUid: r.uid,
+        recipientEmail: cleanEmail,
+        recipientRole: r.role,
+        category: payload.category,
+        title: payload.title,
+        body: payload.body,
+        route: payload.route,
+        targetId: payload.targetId,
+      });
+      if (notif) outNotifs.push(notif);
+
+      const msg: InternalMessage = {
+        id: `msg-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
+        threadId: buildThreadId(myEmail, cleanEmail),
+        senderUid: user.uid,
+        senderName: user.displayName,
+        senderEmail: myEmail,
+        senderRole: user.role,
+        recipientUid: r.uid,
+        recipientEmail: cleanEmail,
+        recipientName: r.name,
+        recipientRole: r.role,
+        subject: payload.title,
+        body: payload.body,
+        actionRoute: payload.route,
+        actionTargetId: payload.targetId,
+        actionLabel: payload.actionLabel,
+        createdAt: now,
+        read: false,
+      };
+      void persistDocument('messages', msg.id, msg);
+      outMessages.push(msg);
+    }
+
+    return { notifications: outNotifs, messages: outMessages };
+  };
+
   const handleAuthenticated = (loggedUser: UserProfile) => {
     setSessionNotice(null);
     setUser(loggedUser);
     setActiveRoute(ROLE_META[loggedUser.role]?.defaultRoute ?? 'dashboard');
-    loadAllCollections().then((data) => setState(data));
     showToast(`Bienvenido/a, ${loggedUser.displayName}. Sesión verificada.`);
   };
 
   const handleLogout = async () => {
     await logoutSession();
     setUser(null);
+    setState(null);
     setGlobalSearch('');
     setSelectedDcToOpen(null);
+    setSelectedGerenciaToOpen(null);
+    setSelectedThreadToOpen(null);
   };
 
   const permissions = useMemo(() => (user ? getPermissions(user.role) : null), [user]);
@@ -273,6 +434,22 @@ export default function App() {
     if (!permissions?.modules.includes('descripciones')) return;
     setSelectedDcToOpen(dcId);
     setActiveRoute('descripciones');
+  };
+
+  const handleOpenActionLink = (route: ModuleRoute, targetId?: string) => {
+    if (!permissions) return;
+    if (!permissions.modules.includes(route)) {
+      showToast('Este documento corresponde a un módulo fuera de su rol.');
+      return;
+    }
+    if (route === 'descripciones' && targetId) {
+      setSelectedDcToOpen(targetId);
+    } else if (route === 'organigrama' && targetId) {
+      setSelectedGerenciaToOpen(targetId);
+    } else if (route === 'mensajeria' && targetId) {
+      setSelectedThreadToOpen(targetId);
+    }
+    setActiveRoute(route);
   };
 
   const handleValidateOrgChart = async (gerenciaId: string, sigPayload: SignaturePayload) => {
@@ -293,6 +470,17 @@ export default function App() {
       `${user.displayName} firmó el recuadro "Revisado por" del organigrama ${ger?.fullCode ?? ''}.`
     );
 
+    const adminRecipients = getRealAdminRecipients(state.users, user.email);
+    const alerts = dispatchBidirectionalAlerts({
+      recipients: adminRecipients,
+      category: 'validacion_org',
+      title: `Organigrama validado por Gerencia: ${ger?.fullCode ?? gerenciaId}`,
+      body: `${user.displayName} revisó, firmó y devolvió el organigrama de ${ger?.name ?? 'su área'} (${ger?.fullCode ?? ''}). Ya puede aprobarlo y publicarlo como versión vigente.`,
+      route: 'organigrama',
+      targetId: gerenciaId,
+      actionLabel: 'Aprobar Organigrama validado',
+    });
+
     updateState((prev) => {
       const nextGerencias = prev.gerencias.map((g) =>
         g.id === gerenciaId
@@ -308,10 +496,63 @@ export default function App() {
       return {
         ...prev,
         gerencias: nextGerencias,
+        notifications: [...alerts.notifications, ...prev.notifications],
+        messages: [...prev.messages, ...alerts.messages],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
-    showToast('Firma de revisión estampada. Gestión Humana ya puede aprobarlo y guardarlo como versión vigente.');
+    showToast('Firma de revisión estampada y notificada en tiempo real a Gestión Humana.');
+  };
+
+  const handleRequestOrgChartValidation = (gerenciaId: string) => {
+    if (!user || !state) return;
+    const ger = state.gerencias.find((g) => g.id === gerenciaId);
+    if (!ger) return;
+    const recipients = getRealGerenteRecipients(state.users, gerenciaId, {
+      email: ger.managerEmail,
+      name: ger.managerName,
+    });
+    if (recipients.length === 0) {
+      showToast(`No se encontró un Gerente de Área registrado para ${ger.name}. Asígnelo en Usuarios y Accesos.`);
+      return;
+    }
+
+    const alerts = dispatchBidirectionalAlerts({
+      recipients,
+      category: 'validacion_org',
+      title: `Validación solicitada · Organigrama ${ger.fullCode}`,
+      body: `${user.displayName} te habilitó la revisión del organigrama de ${ger.name} (${ger.fullCode}). Ingresa para revisar la estructura y estampar tu firma de aprobación.`,
+      route: 'organigrama',
+      targetId: ger.id,
+      actionLabel: 'Abrir Organigrama para validar',
+    });
+
+    const auditEntry = logAudit(
+      'ORGANIGRAMA_SOLICITUD_VALIDACION',
+      'Organigrama',
+      ger.fullCode,
+      `Solicitó validación gerencial de ${ger.fullCode} a ${recipients.map((r) => r.email).join(', ')}.`
+    );
+
+    updateState((prev) => {
+      const nextGerencias = prev.gerencias.map((g) =>
+        g.id === gerenciaId
+          ? { ...g, status: 'Pendiente validación gerencial', lastUpdated: new Date().toISOString() }
+          : g
+      );
+      void persistDocument('gerencias', gerenciaId, nextGerencias.find((g) => g.id === gerenciaId));
+      return {
+        ...prev,
+        gerencias: nextGerencias,
+        notifications: [...alerts.notifications, ...prev.notifications],
+        messages: [...prev.messages, ...alerts.messages],
+        auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
+      };
+    });
+
+    showToast(
+      `Solicitud de validación enviada en tiempo real a ${recipients.map((r) => `${r.name} (${r.email})`).join(', ')}.`
+    );
   };
 
   const handlePublishOrgChartVersion = (gerenciaId: string) => {
@@ -538,18 +779,36 @@ export default function App() {
         : `Gestión Humana guardó ${finalDC.sgiCode} (${finalDC.version}) · Estatus: ${finalDC.status}.`
     );
 
+    const adminAlerts = isManagerEdit
+      ? dispatchBidirectionalAlerts({
+          recipients: getRealAdminRecipients(state.users, user.email),
+          category: 'validacion_dc',
+          title: `DC actualizada por Gerencia: ${finalDC.sgiCode}`,
+          body: `${user.displayName} guardó cambios en "${finalDC.title}" (${finalDC.sgiCode}) · ${
+            newManagerDiffs.length > 0
+              ? `${newManagerDiffs.length} apartado(s) modificados: ${newManagerDiffs.map((c) => c.fieldLabel).join(', ')}.`
+              : 'Revisión guardada y lista para seguimiento.'
+          }`,
+          route: 'descripciones',
+          targetId: finalDC.id,
+          actionLabel: 'Revisar cambios en DC',
+        })
+      : { notifications: [], messages: [] };
+
     updateState((prev) => {
       void persistDocument('jobDescriptions', finalDC.id, finalDC);
       return {
         ...prev,
         jobDescriptions: prev.jobDescriptions.map((d) => (d.id === finalDC.id ? finalDC : d)),
+        notifications: [...adminAlerts.notifications, ...prev.notifications],
+        messages: [...prev.messages, ...adminAlerts.messages],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
 
     showToast(
       isManagerEdit
-        ? `Cambios guardados y auditados (${newManagerDiffs.length} apartado(s) registrados con fecha y hora).`
+        ? `Cambios guardados y notificados a Gestión Humana (${newManagerDiffs.length} apartado(s) auditados).`
         : `Descripción de Cargo ${finalDC.sgiCode} guardada exitosamente.`
     );
   };
@@ -584,40 +843,57 @@ export default function App() {
       `${user.displayName} firmó "Revisado y Aprobado por" en ${dc.sgiCode} (${dc.version}).`
     );
 
+    const adminAlerts = dispatchBidirectionalAlerts({
+      recipients: getRealAdminRecipients(state.users, user.email),
+      category: 'validacion_dc',
+      title: `DC aprobada por Gerente: ${dc.sgiCode}`,
+      body: `${user.displayName} aprobó y firmó "${dc.title}" (${dc.sgiCode} · ${dc.version}). Nuevo estatus: ${updatedDC.status}.`,
+      route: 'descripciones',
+      targetId: dc.id,
+      actionLabel: 'Ver DC validada por Gerente',
+    });
+
     updateState((prev) => {
       void persistDocument('jobDescriptions', dcId, updatedDC);
       return {
         ...prev,
         jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
+        notifications: [...adminAlerts.notifications, ...prev.notifications],
+        messages: [...prev.messages, ...adminAlerts.messages],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
-    showToast(`DC ${dc.sgiCode} aprobada gerencialmente.`);
+    showToast(`DC ${dc.sgiCode} aprobada y devuelta en tiempo real a Gestión Humana.`);
   };
 
   const handleSignDCByEmployee = async (dcId: string, employeeId: string, sigPayload: SignaturePayload) => {
     if (!user || !state) return;
     const dc = state.jobDescriptions.find((d) => d.id === dcId);
     const emp = state.employees.find((e) => e.id === employeeId);
-    if (!dc || !emp) return;
+    if (!dc) return;
 
-    const signatureUrl = await uploadSignatureImage(user.uid, `dc_emp_${dcId}_${employeeId}`, sigPayload.signatureDataUrl);
+    const signerEmployeeId = emp?.id ?? employeeId;
+    const signerFullName = emp?.fullName ?? user.displayName;
+    const signerCi = emp?.ci ?? user.ci ?? '—';
+    const signerEmail = (emp?.email ?? user.email).trim().toLowerCase();
+
+    const signatureUrl = await uploadSignatureImage(user.uid, `dc_emp_${dcId}_${signerEmployeeId}`, sigPayload.signatureDataUrl);
     const newSigRecord = {
-      employeeId: emp.id,
-      employeeName: emp.fullName,
-      ci: emp.ci,
-      email: emp.email,
+      employeeId: signerEmployeeId,
+      employeeName: signerFullName,
+      ci: signerCi,
+      email: signerEmail,
       signedAt: sigPayload.signedAt,
       signatureDataUrl: signatureUrl,
       hash: sigPayload.hash,
     };
 
     const nextSigs = [
-      ...dc.collaboratorSignatures.filter((s) => s.employeeId !== emp.id),
+      ...dc.collaboratorSignatures.filter((s) => s.employeeId !== signerEmployeeId),
       newSigRecord,
     ];
     const totalOcc = state.employees.filter((e) => e.positionId === dc.positionId).length;
-    const allSigned = totalOcc > 0 && nextSigs.length >= totalOcc;
+    const allSigned = totalOcc > 0 ? nextSigs.length >= totalOcc : nextSigs.length > 0;
 
     const updatedDC: JobDescription = {
       ...dc,
@@ -630,8 +906,25 @@ export default function App() {
       'DC_FIRMADA_OCUPANTE',
       'Descripción de Cargo',
       dc.sgiCode,
-      `${emp.fullName} estampó firma digital en recuadro "Ocupante" (${sigPayload.hash}).`
+      `${signerFullName} estampó firma digital en recuadro "Ocupante" (${sigPayload.hash}).`
     );
+
+    const adminAlerts = dispatchBidirectionalAlerts({
+      recipients: getRealAdminRecipients(state.users, user.email),
+      category: 'firma_dc',
+      title: `DC firmada por colaborador: ${dc.sgiCode}`,
+      body: `${signerFullName} registró su firma digital de aceptación en "${dc.title}" (${dc.sgiCode}) · Sello: ${sigPayload.hash}.`,
+      route: 'descripciones',
+      targetId: dc.id,
+      actionLabel: 'Ver DC firmada',
+    });
+
+    if (emp) {
+      void updateFirestoreDoc('employees', emp.id, {
+        dcSigned: true,
+        dcSignedAt: sigPayload.signedAt,
+      });
+    }
 
     updateState((prev) => {
       void persistDocument('jobDescriptions', dcId, updatedDC);
@@ -639,12 +932,14 @@ export default function App() {
         ...prev,
         jobDescriptions: prev.jobDescriptions.map((d) => (d.id === dcId ? updatedDC : d)),
         employees: prev.employees.map((e) =>
-          e.id === employeeId ? { ...e, dcSigned: true, dcSignedAt: sigPayload.signedAt } : e
+          e.id === signerEmployeeId ? { ...e, dcSigned: true, dcSignedAt: sigPayload.signedAt } : e
         ),
+        notifications: [...adminAlerts.notifications, ...prev.notifications],
+        messages: [...prev.messages, ...adminAlerts.messages],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
-    showToast(`Firma digital de Ocupante registrada (${sigPayload.hash}).`);
+    showToast(`Firma digital de Ocupante registrada (${sigPayload.hash}) y notificada a Gestión Humana.`);
   };
 
   const handleArchiveAndBumpDC = (dcId: string) => {
@@ -741,6 +1036,36 @@ export default function App() {
     );
 
     const managerNotifications: InternalNotification[] = [];
+    const managerMessages: InternalMessage[] = [];
+
+    const notifyGerenciaManagers = (ger: {
+      id: string;
+      fullCode: string;
+      name: string;
+      managerEmail: string;
+      managerName: string;
+    }) => {
+      const recipients = getRealGerenteRecipients(state.users, ger.id, {
+        email: ger.managerEmail,
+        name: ger.managerName,
+      });
+      if (recipients.length === 0) return;
+      const alerts = dispatchBidirectionalAlerts({
+        recipients,
+        category: 'validacion_org',
+        title: `Organigrama ${ger.fullCode} listo para validación`,
+        body: `Se actualizó la nómina de ${ger.name}. Revise la estructura de su gerencia y registre su firma de validación.`,
+        route: 'organigrama',
+        targetId: ger.id,
+        actionLabel: 'Abrir Organigrama para validar',
+      });
+      managerNotifications.push(...alerts.notifications);
+      managerMessages.push(...alerts.messages);
+    };
+
+    for (const newGer of reconciliation.newGerenciasToCreate) {
+      notifyGerenciaManagers(newGer);
+    }
 
     updateState((prev) => {
       const untouchedEmployees = prev.employees.filter((e) => !touchedSet.has(e.gerenciaId));
@@ -768,18 +1093,7 @@ export default function App() {
           },
           ghApproval: { approved: false, approvedBy: null, approvedAt: null },
         };
-        if (updatedGer.managerEmail) {
-          const n = createInternalNotification({
-            recipientEmail: updatedGer.managerEmail,
-            recipientRole: ROLES.GERENTE_AREA,
-            category: 'validacion_org',
-            title: `Organigrama ${updatedGer.fullCode} listo para validación`,
-            body: `Se actualizó la nómina de ${updatedGer.name}. Revise la estructura y registre su firma de validación.`,
-            route: 'organigrama',
-            targetId: updatedGer.id,
-          });
-          if (n) managerNotifications.push(n);
-        }
+        notifyGerenciaManagers(updatedGer);
         return updatedGer;
       });
 
@@ -825,6 +1139,7 @@ export default function App() {
         jobDescriptions: allDCs,
         orgChartHistory: [...newOrgArchives, ...prev.orgChartHistory],
         notifications: [...managerNotifications, ...prev.notifications],
+        messages: [...prev.messages, ...managerMessages],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
@@ -837,16 +1152,53 @@ export default function App() {
   };
 
   const handleGrantAccess = (input: NewTempAccessInput) => {
-    if (!user) return;
+    if (!user || !state) return;
     const nowMs = Date.now();
     const tokenPrefix = input.type === 'gerente_dc_edit' ? 'LS-GER' : 'LS-SIGN';
+    const cleanInputEmail = input.targetEmail.trim().toLowerCase();
+
+    // Resolver usuario real registrado en Firestore (`uid` y `email`) para entrega exacta en tiempo real
+    const targetDc = state.jobDescriptions.find((d) => d.id === input.dcId);
+    const matchedUser =
+      (input.targetUid ? state.users.find((u) => u.uid === input.targetUid) : undefined) ??
+      state.users.find((u) => u.email.trim().toLowerCase() === cleanInputEmail) ??
+      (input.type === 'gerente_dc_edit' && targetDc
+        ? state.users.find(
+            (u) =>
+              u.role === ROLES.GERENTE_AREA &&
+              u.active !== false &&
+              u.gerenciaId === targetDc.gerenciaId
+          )
+        : undefined) ??
+      (input.type === 'colaborador_dc_sign' && input.employeeId
+        ? state.users.find(
+            (u) => u.role === ROLES.COLABORADOR && u.active !== false && u.employeeId === input.employeeId
+          )
+        : undefined);
+
+    const resolvedEmail = (matchedUser?.email ?? cleanInputEmail).trim().toLowerCase();
+    const resolvedUid = matchedUser?.uid ?? input.targetUid ?? null;
+    const resolvedName = matchedUser?.displayName ?? input.targetName;
+
+    // Si es un colaborador registrado y le faltaba positionId/gerenciaId/employeeId en su perfil, sincronizarlo
+    if (input.type === 'colaborador_dc_sign' && matchedUser && targetDc) {
+      const profilePatch: Partial<Pick<UserProfile, 'gerenciaId' | 'positionId' | 'employeeId'>> = {};
+      if (!matchedUser.gerenciaId && targetDc.gerenciaId) profilePatch.gerenciaId = targetDc.gerenciaId;
+      if (!matchedUser.positionId && targetDc.positionId) profilePatch.positionId = targetDc.positionId;
+      if (!matchedUser.employeeId && input.employeeId) profilePatch.employeeId = input.employeeId;
+      if (Object.keys(profilePatch).length > 0) {
+        void updateUserAccessProfile(matchedUser.uid, profilePatch);
+      }
+    }
+
     const newGrant: TemporaryAccessGrant = {
       id: `grant-${nowMs}-${Math.floor(Math.random() * 999)}`,
       type: input.type,
-      targetEmail: input.targetEmail,
-      targetName: input.targetName,
+      targetUid: resolvedUid,
+      targetEmail: resolvedEmail,
+      targetName: resolvedName,
       targetRole: input.targetRole,
-      employeeId: input.employeeId ?? null,
+      employeeId: input.employeeId ?? matchedUser?.employeeId ?? null,
       dcId: input.dcId,
       dcTitle: input.dcTitle,
       gerenciaName: input.gerenciaName,
@@ -862,13 +1214,19 @@ export default function App() {
       input.type === 'gerente_dc_edit' ? 'PERMISO_EDICION_GERENTE' : 'PERMISO_FIRMA_COLABORADOR',
       'Acceso Temporal',
       newGrant.accessToken,
-      `Habilitó acceso temporal (${input.durationHours}h) a ${input.targetName} sobre "${input.dcTitle}".`
+      `Habilitó acceso temporal (${input.durationHours}h) a ${resolvedName} (${resolvedEmail}) sobre "${input.dcTitle}".`
     );
 
-    // Notificación automática por flujo (Módulo #4)
-    const flowNotif = createInternalNotification({
-      recipientEmail: input.targetEmail,
-      recipientRole: input.targetRole,
+    // Notificación en tiempo real (campana) + Mensaje Interno con enlace directo al documento
+    const alerts = dispatchBidirectionalAlerts({
+      recipients: [
+        {
+          uid: resolvedUid ?? undefined,
+          email: resolvedEmail,
+          name: resolvedName,
+          role: input.targetRole,
+        },
+      ],
       category: input.type === 'gerente_dc_edit' ? 'validacion_dc' : 'firma_dc',
       title:
         input.type === 'gerente_dc_edit'
@@ -876,10 +1234,14 @@ export default function App() {
           : `Descripción de Cargo lista para firma: ${input.dcTitle}`,
       body:
         input.type === 'gerente_dc_edit'
-          ? `${user.displayName} te habilitó acceso temporal (${input.durationHours}h) para revisar y validar "${input.dcTitle}".`
-          : `${user.displayName} habilitó tu acceso (${input.durationHours}h) para leer y firmar digitalmente tu Descripción de Cargo.`,
+          ? `${user.displayName} te habilitó acceso temporal (${input.durationHours}h) para editar, comentar y validar "${input.dcTitle}". Motivo: ${input.reason}`
+          : `${user.displayName} habilitó tu acceso temporal (${input.durationHours}h) para revisar y firmar digitalmente tu Descripción de Cargo "${input.dcTitle}".`,
       route: input.type === 'gerente_dc_edit' ? 'descripciones' : 'mi-dc',
       targetId: input.dcId,
+      actionLabel:
+        input.type === 'gerente_dc_edit'
+          ? 'Abrir DC para editar y validar'
+          : 'Abrir y firmar mi Descripción de Cargo',
     });
 
     updateState((prev) => {
@@ -887,11 +1249,14 @@ export default function App() {
       return {
         ...prev,
         temporaryAccess: [newGrant, ...prev.temporaryAccess],
-        notifications: flowNotif ? [flowNotif, ...prev.notifications] : prev.notifications,
+        notifications: [...alerts.notifications, ...prev.notifications],
+        messages: [...prev.messages, ...alerts.messages],
         auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
       };
     });
-    showToast(`Acceso temporal habilitado y notificación enviada a ${input.targetName} (${input.durationHours}h).`);
+    showToast(
+      `Acceso temporal habilitado, notificación y mensaje enviados a ${resolvedName} (${resolvedEmail}).`
+    );
   };
 
   const handleEnableSignatureForEmployee = (
@@ -902,10 +1267,17 @@ export default function App() {
   ) => {
     const resolvedDc =
       state?.jobDescriptions.find((d) => d.id === dcId || d.positionId === emp.positionId) ?? null;
+    const matchedCollab = state?.users.find(
+      (u) =>
+        u.role === ROLES.COLABORADOR &&
+        u.active !== false &&
+        (u.employeeId === emp.id || u.email.trim().toLowerCase() === emp.email.trim().toLowerCase())
+    );
     handleGrantAccess({
       type: 'colaborador_dc_sign',
-      targetEmail: emp.email,
-      targetName: emp.fullName,
+      targetUid: matchedCollab?.uid ?? null,
+      targetEmail: matchedCollab?.email ?? emp.email,
+      targetName: matchedCollab?.displayName ?? emp.fullName,
       targetRole: ROLES.COLABORADOR,
       employeeId: emp.id,
       dcId: resolvedDc?.id ?? dcId ?? `dc-${emp.positionId}`,
@@ -1049,7 +1421,7 @@ export default function App() {
 
   // --- MÓDULO #3: Sesión activa de Auditoría e Informes ---
   const handleToggleAuditSession = (start: boolean, scopeNote?: string) => {
-    if (!user) return;
+    if (!user || !state) return;
     const now = new Date().toISOString();
     const nextSession: ActiveAuditSession | null = start
       ? {
@@ -1075,24 +1447,25 @@ export default function App() {
         : `${user.displayName} finalizó la sesión de auditoría activa.`
     );
 
-    const adminNotif = createInternalNotification({
-      recipientEmail: 'role:admin_planificacion',
-      recipientRole: ROLES.ADMIN_PLANIFICACION,
+    const adminAlerts = dispatchBidirectionalAlerts({
+      recipients: getRealAdminRecipients(state.users, user.email),
       category: 'auditoria',
       title: start ? `Auditoría iniciada por ${user.displayName}` : `Auditoría finalizada por ${user.displayName}`,
       body: start
         ? `La documentación del SGI está siendo auditada actualmente.${scopeNote ? ` Alcance: ${scopeNote}` : ''}`
         : `${user.displayName} concluyó la sesión de revisión documental.`,
       route: 'auditoria',
+      actionLabel: 'Abrir módulo de Auditoría',
     });
 
     updateState((prev) => ({
       ...prev,
       activeAudit: nextSession,
-      notifications: adminNotif ? [adminNotif, ...prev.notifications] : prev.notifications,
+      notifications: [...adminAlerts.notifications, ...prev.notifications],
+      messages: [...prev.messages, ...adminAlerts.messages],
       auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
     }));
-    showToast(start ? 'Auditoría activada. Administración fue notificada.' : 'Sesión de auditoría finalizada.');
+    showToast(start ? 'Auditoría activada. Administración fue notificada en tiempo real.' : 'Sesión de auditoría finalizada.');
   };
 
   const handleSubmitAuditReport = (
@@ -1123,45 +1496,54 @@ export default function App() {
       `${user.displayName} emitió "${report.title}" (${report.status}).`
     );
 
-    const adminNotif = createInternalNotification({
-      recipientEmail: 'role:admin_planificacion',
-      recipientRole: ROLES.ADMIN_PLANIFICACION,
+    const adminAlerts = dispatchBidirectionalAlerts({
+      recipients: getRealAdminRecipients(state.users, user.email),
       category: 'auditoria',
       title: `Nuevo Informe de Auditoría: ${report.code}`,
-      body: `${user.displayName} envió "${report.title}" · Estatus: ${report.status}.`,
+      body: `${user.displayName} remitió "${report.title}" · Estatus: ${report.status}.`,
       route: 'auditoria',
       targetId: report.id,
+      actionLabel: 'Ver Informe de Auditoría',
     });
 
     updateState((prev) => ({
       ...prev,
       auditReports: [report, ...prev.auditReports],
-      notifications: adminNotif ? [adminNotif, ...prev.notifications] : prev.notifications,
+      notifications: [...adminAlerts.notifications, ...prev.notifications],
+      messages: [...prev.messages, ...adminAlerts.messages],
       auditLogs: auditEntry ? [auditEntry, ...prev.auditLogs] : prev.auditLogs,
     }));
-    showToast(`Informe ${report.code} enviado y registrado en el Historial de Auditoría.`);
+    showToast(`Informe ${report.code} enviado y notificado en tiempo real a Administración.`);
   };
 
   // --- MÓDULO #4: Mensajería Interna y Notificaciones ---
   const handleSendMessage = (payload: {
+    recipientUid?: string;
     recipientEmail: string;
     recipientName: string;
     recipientRole?: RoleId;
     subject?: string;
     body: string;
   }) => {
-    if (!user) return;
-    const threadId = buildThreadId(user.email, payload.recipientEmail);
+    if (!user || !state) return;
+    const cleanRecipientEmail = payload.recipientEmail.trim().toLowerCase();
+    const matchedRecipient =
+      (payload.recipientUid ? state.users.find((u) => u.uid === payload.recipientUid) : undefined) ??
+      state.users.find((u) => u.email.trim().toLowerCase() === cleanRecipientEmail);
+    const resolvedUid = matchedRecipient?.uid ?? payload.recipientUid;
+    const myEmail = user.email.trim().toLowerCase();
+    const threadId = buildThreadId(myEmail, cleanRecipientEmail);
     const msg: InternalMessage = {
-      id: `msg-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+      id: `msg-${Date.now()}-${Math.floor(Math.random() * 9999)}`,
       threadId,
       senderUid: user.uid,
       senderName: user.displayName,
-      senderEmail: user.email.toLowerCase(),
+      senderEmail: myEmail,
       senderRole: user.role,
-      recipientEmail: payload.recipientEmail.toLowerCase(),
-      recipientName: payload.recipientName,
-      recipientRole: payload.recipientRole,
+      recipientUid: resolvedUid,
+      recipientEmail: cleanRecipientEmail,
+      recipientName: matchedRecipient?.displayName ?? payload.recipientName,
+      recipientRole: matchedRecipient?.role ?? payload.recipientRole,
       subject: payload.subject,
       body: payload.body,
       createdAt: new Date().toISOString(),
@@ -1170,8 +1552,9 @@ export default function App() {
     void persistDocument('messages', msg.id, msg);
 
     const recipientNotif = createInternalNotification({
-      recipientEmail: payload.recipientEmail,
-      recipientRole: payload.recipientRole,
+      recipientUid: resolvedUid,
+      recipientEmail: cleanRecipientEmail,
+      recipientRole: matchedRecipient?.role ?? payload.recipientRole,
       category: 'mensaje',
       title: `Mensaje de ${user.displayName}`,
       body: payload.subject ? `${payload.subject}: ${payload.body.slice(0, 90)}` : payload.body.slice(0, 110),
@@ -1184,23 +1567,21 @@ export default function App() {
       messages: [...prev.messages, msg],
       notifications: recipientNotif ? [recipientNotif, ...prev.notifications] : prev.notifications,
     }));
-    showToast(`Mensaje enviado a ${payload.recipientName}.`);
+    showToast(`Mensaje enviado a ${matchedRecipient?.displayName ?? payload.recipientName}.`);
   };
 
   const handleMarkThreadRead = (threadId: string) => {
     if (!user || !state) return;
-    const myEmail = user.email.toLowerCase();
-    const toUpdate = state.messages.filter(
-      (m) => m.threadId === threadId && m.recipientEmail.toLowerCase() === myEmail && !m.read
-    );
+    const myEmail = user.email.trim().toLowerCase();
+    const isForMe = (m: InternalMessage) =>
+      m.recipientUid === user.uid || m.recipientEmail.trim().toLowerCase() === myEmail;
+    const toUpdate = state.messages.filter((m) => m.threadId === threadId && isForMe(m) && !m.read);
     if (toUpdate.length === 0) return;
     for (const m of toUpdate) void updateFirestoreDoc('messages', m.id, { read: true });
     updateState((prev) => ({
       ...prev,
       messages: prev.messages.map((m) =>
-        m.threadId === threadId && m.recipientEmail.toLowerCase() === myEmail
-          ? { ...m, read: true }
-          : m
+        m.threadId === threadId && isForMe(m) ? { ...m, read: true } : m
       ),
     }));
   };
@@ -1214,16 +1595,23 @@ export default function App() {
     }));
   };
 
+  const isNotificationForCurrentUser = (n: InternalNotification, currentUser: UserProfile) => {
+    const myEmail = currentUser.email.trim().toLowerCase();
+    if (n.recipientUid && n.recipientUid === currentUser.uid) return true;
+    if (n.recipientEmail.trim().toLowerCase() === myEmail) return true;
+    if (
+      n.recipientRole === currentUser.role &&
+      !n.recipientUid &&
+      n.recipientEmail.trim().toLowerCase().startsWith('role:')
+    ) {
+      return true;
+    }
+    return false;
+  };
+
   const handleMarkAllNotificationsRead = () => {
     if (!user || !state) return;
-    const myEmail = user.email.toLowerCase();
-    const mine = state.notifications.filter(
-      (n) =>
-        !n.read &&
-        (n.recipientEmail.toLowerCase() === myEmail ||
-          n.recipientEmail.toLowerCase() === `role:${user.role}` ||
-          n.recipientRole === user.role)
-    );
+    const mine = state.notifications.filter((n) => !n.read && isNotificationForCurrentUser(n, user));
     for (const n of mine) void updateFirestoreDoc('notifications', n.id, { read: true });
     updateState((prev) => ({
       ...prev,
@@ -1235,23 +1623,19 @@ export default function App() {
 
   const notifications = useMemo<AppNotification[]>(() => {
     if (!state || !user) return [];
-    const myEmail = user.email.toLowerCase();
+    const myEmail = user.email.trim().toLowerCase();
     const persistedForMe: AppNotification[] = state.notifications
-      .filter(
-        (n) =>
-          n.recipientEmail.toLowerCase() === myEmail ||
-          n.recipientEmail.toLowerCase() === `role:${user.role}` ||
-          (n.recipientRole === user.role && n.recipientEmail.startsWith('role:'))
-      )
+      .filter((n) => isNotificationForCurrentUser(n, user))
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 20)
+      .slice(0, 25)
       .map((n) => ({
         id: n.id,
         persistedId: n.id,
         title: n.title,
         description: n.body,
         route: n.route,
-        dcId: n.category === 'validacion_dc' ? n.targetId : undefined,
+        dcId: n.route === 'descripciones' ? n.targetId : undefined,
+        targetId: n.targetId,
         createdAt: n.createdAt,
         read: n.read,
         category: n.category,
@@ -1286,30 +1670,41 @@ export default function App() {
           title: `Organigrama ${myGer.fullCode} pendiente de firma`,
           description: 'Revise la estructura de su área y registre su firma.',
           route: 'organigrama',
+          targetId: myGer.id,
           read: false,
         });
       }
       state.temporaryAccess
-        .filter((g) => g.targetEmail.toLowerCase() === myEmail && isGrantActive(g))
+        .filter(
+          (g) =>
+            (g.targetUid === user.uid || g.targetEmail.trim().toLowerCase() === myEmail) &&
+            isGrantActive(g)
+        )
         .forEach((g) => {
           live.push({
             id: `notif-grant-${g.id}`,
             title: `Permiso temporal activo: ${g.dcTitle}`,
-            description: 'Haga clic para revisar o validar esta Descripción de Cargo.',
+            description: 'Haga clic para editar, comentar o validar esta Descripción de Cargo.',
             route: 'descripciones',
             dcId: g.dcId,
+            targetId: g.dcId,
             read: false,
           });
         });
     } else if (user.role === ROLES.COLABORADOR) {
       state.temporaryAccess
-        .filter((g) => g.targetEmail.toLowerCase() === myEmail && isGrantActive(g))
+        .filter(
+          (g) =>
+            (g.targetUid === user.uid || g.targetEmail.trim().toLowerCase() === myEmail) &&
+            isGrantActive(g)
+        )
         .forEach((g) => {
           live.push({
             id: `notif-col-grant-${g.id}`,
             title: `Firma pendiente: ${g.dcTitle}`,
             description: 'Abra su Descripción de Cargo para registrar su firma digital.',
             route: 'mi-dc',
+            targetId: g.dcId,
             read: false,
           });
         });
@@ -1394,9 +1789,11 @@ export default function App() {
     if (!state || !user) return {};
     const kpis = computeKpis(state);
     const pendingSmart = state.smartObjectives.filter((o) => !o.evaluation).length;
-    const myEmail = user.email.toLowerCase();
+    const myEmail = user.email.trim().toLowerCase();
     const unreadMsgs = state.messages.filter(
-      (m) => m.recipientEmail.toLowerCase() === myEmail && !m.read
+      (m) =>
+        (m.recipientUid === user.uid || m.recipientEmail.trim().toLowerCase() === myEmail) &&
+        !m.read
     ).length;
     return {
       mensajeria: unreadMsgs,
@@ -1542,8 +1939,7 @@ export default function App() {
         unreadNotificationCount={unreadNotificationCount}
         onNotificationClick={(n) => {
           if (n.persistedId) handleMarkNotificationRead(n.persistedId);
-          if (n.dcId) handleOpenDC(n.dcId);
-          else handleNavigate(n.route);
+          handleOpenActionLink(n.route, n.dcId ?? n.targetId);
         }}
         onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
         badges={navBadges}
@@ -1596,7 +1992,7 @@ export default function App() {
                         className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100"
                         onClick={() => {
                           setGlobalSearch('');
-                          handleNavigate('organigrama');
+                          handleOpenActionLink('organigrama', g.id);
                         }}
                       >
                         <strong className="tabular-nums text-[#047857]">{g.fullCode}</strong> · {g.name}
@@ -1616,7 +2012,7 @@ export default function App() {
                         onClick={() => {
                           setGlobalSearch('');
                           if (pos.dcId) handleOpenDC(pos.dcId);
-                          else handleNavigate('organigrama');
+                          else handleOpenActionLink('organigrama', pos.gerenciaId);
                         }}
                       >
                         <strong className="tabular-nums text-[#1E3A8A]">{pos.code}</strong> · {pos.title}
@@ -1635,7 +2031,7 @@ export default function App() {
                         className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 text-xs font-medium text-slate-800 transition-colors hover:bg-slate-100"
                         onClick={() => {
                           setGlobalSearch('');
-                          handleNavigate('organigrama');
+                          handleOpenActionLink('organigrama', emp.gerenciaId);
                         }}
                       >
                         <strong>{emp.fullName}</strong> · {emp.email}
@@ -1681,6 +2077,9 @@ export default function App() {
           <MessagingModule
             user={user}
             state={state}
+            initialThreadId={selectedThreadToOpen}
+            onClearInitialThread={() => setSelectedThreadToOpen(null)}
+            onOpenActionLink={handleOpenActionLink}
             onSendMessage={handleSendMessage}
             onMarkThreadRead={handleMarkThreadRead}
           />
@@ -1708,10 +2107,13 @@ export default function App() {
             user={user}
             state={state}
             permissions={permissions}
+            initialGerenciaId={selectedGerenciaToOpen}
+            onClearInitialGerencia={() => setSelectedGerenciaToOpen(null)}
             onOpenDC={handleOpenDC}
             onCreateDCForPosition={handleCreateDCForPosition}
             onValidateOrgChart={handleValidateOrgChart}
             onPublishOrgChartVersion={handlePublishOrgChartVersion}
+            onRequestOrgChartValidation={handleRequestOrgChartValidation}
             onAddPosition={handleAddPosition}
             onUpdateSalary={handleUpdateSalary}
             onToast={showToast}

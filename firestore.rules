@@ -2,9 +2,15 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Helpers de autenticación, estado activo y rol RBAC
+    // Helpers seguros de autenticación, estado activo y rol RBAC
     function isSignedIn() {
       return request.auth != null;
+    }
+
+    function myEmail() {
+      return isSignedIn() && request.auth.token.email != null
+        ? request.auth.token.email.lower()
+        : '';
     }
 
     function userDocExists() {
@@ -16,11 +22,27 @@ service cloud.firestore {
     }
 
     function isActiveUser() {
-      return userDocExists() && userProfile().active != false;
+      return userDocExists() && userProfile().get('active', true) != false;
+    }
+
+    function userRole() {
+      return userProfile().get('role', '');
+    }
+
+    function userGerenciaId() {
+      return userProfile().get('gerenciaId', '');
+    }
+
+    function userPositionId() {
+      return userProfile().get('positionId', '');
+    }
+
+    function userEmployeeId() {
+      return userProfile().get('employeeId', '');
     }
 
     function hasRole(role) {
-      return isActiveUser() && userProfile().role == role;
+      return isActiveUser() && userRole() == role;
     }
 
     function isAdminPlanificacion() {
@@ -43,11 +65,11 @@ service cloud.firestore {
       return hasRole('auditor_sgc');
     }
 
-    // Perfiles de usuario (protege roles, vigencia temporal y datos de acceso)
+    // Perfiles de usuario (permite lectura de directorio real a usuarios activos)
     match /users/{uid} {
       allow read: if isActiveUser()
         || (isSignedIn() && request.auth.uid == uid)
-        || (isSignedIn() && resource.data.email == request.auth.token.email);
+        || (isSignedIn() && resource.data.email == myEmail());
       allow create, delete: if isAdminPlanificacion();
       allow update: if isAdminPlanificacion()
         || (isActiveUser()
@@ -58,32 +80,40 @@ service cloud.firestore {
     // Gerencias y Organigramas
     match /gerencias/{gerenciaId} {
       allow read: if isAdminPlanificacion() || isAdminCaptacion() || isAuditor()
-        || (isGerenteArea() && userProfile().gerenciaId == gerenciaId)
-        || (isColaborador() && userProfile().gerenciaId == gerenciaId);
+        || (isGerenteArea() && (userGerenciaId() == gerenciaId || resource.data.id == userGerenciaId()))
+        || (isColaborador() && (userGerenciaId() == gerenciaId || resource.data.id == userGerenciaId()));
       allow create, delete: if isAdminPlanificacion();
       allow update: if isAdminPlanificacion()
         || (isGerenteArea()
-            && userProfile().gerenciaId == gerenciaId
+            && (userGerenciaId() == gerenciaId || resource.data.id == userGerenciaId())
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['managerValidation', 'lastUpdated', 'status']));
     }
 
     // Cargos
     match /positions/{positionId} {
       allow read: if isAdminPlanificacion() || isAdminCaptacion() || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
-        || (isColaborador() && resource.data.id == userProfile().positionId);
+        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
+        || (isColaborador()
+            && (positionId == userPositionId()
+                || resource.data.id == userPositionId()
+                || resource.data.gerenciaId == userGerenciaId()));
       allow write: if isAdminPlanificacion();
     }
 
-    // Colaboradores (protege CI)
+    // Colaboradores (protege CI por gerencia / titularidad)
     match /employees/{employeeId} {
       allow read: if isAdminPlanificacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
-        || (isColaborador() && (resource.data.email == request.auth.token.email || employeeId == userProfile().employeeId));
+        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
+        || (isColaborador()
+            && (resource.data.email == myEmail()
+                || employeeId == userEmployeeId()
+                || resource.data.id == userEmployeeId()));
       allow create, delete: if isAdminPlanificacion();
       allow update: if isAdminPlanificacion()
         || (isColaborador()
-            && (resource.data.email == request.auth.token.email || employeeId == userProfile().employeeId)
+            && (resource.data.email == myEmail()
+                || employeeId == userEmployeeId()
+                || resource.data.id == userEmployeeId())
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dcSigned', 'dcSignedAt']));
     }
 
@@ -92,34 +122,39 @@ service cloud.firestore {
       allow read: if isAdminPlanificacion()
         || isAdminCaptacion()
         || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
-        || (isColaborador() && resource.data.positionId == userProfile().positionId);
+        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
+        || (isColaborador()
+            && (resource.data.positionId == userPositionId()
+                || resource.data.gerenciaId == userGerenciaId()));
       allow create, delete: if isAdminPlanificacion();
       allow update: if isAdminPlanificacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
+        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
         || (isColaborador()
-            && resource.data.positionId == userProfile().positionId
+            && (resource.data.positionId == userPositionId()
+                || resource.data.gerenciaId == userGerenciaId())
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['collaboratorSignatures', 'status', 'updatedAt']));
     }
 
     // Objetivos SMART
     match /smartObjectives/{objId} {
       allow read: if isAdminPlanificacion() || isAdminCaptacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
+        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId());
       allow create: if isAdminPlanificacion()
-        || (isGerenteArea() && request.resource.data.gerenciaId == userProfile().gerenciaId);
+        || (isGerenteArea() && request.resource.data.gerenciaId == userGerenciaId());
       allow update: if isAdminPlanificacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId)
+        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId())
         || (isAdminCaptacion()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['evaluation']));
       allow delete: if isAdminPlanificacion()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
+        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId());
     }
 
-    // Permisos Temporales
+    // Permisos Temporales (vinculados por targetUid o targetEmail real)
     match /temporaryAccess/{grantId} {
       allow read: if isAdminPlanificacion()
-        || (isActiveUser() && resource.data.targetEmail == request.auth.token.email);
+        || (isActiveUser()
+            && (resource.data.targetUid == request.auth.uid
+                || resource.data.targetEmail == myEmail()));
       allow write: if isAdminPlanificacion();
     }
 
@@ -129,50 +164,54 @@ service cloud.firestore {
       allow write: if isAdminPlanificacion() || isAuditor();
     }
 
-    // Informes de Resultados de Auditoría (Auditor redacta y envía; Admin consulta y descarga PDF)
+    // Informes de Resultados de Auditoría
     match /auditReports/{reportId} {
       allow read: if isAdminPlanificacion() || isAuditor();
       allow create: if isAuditor() || isAdminPlanificacion();
       allow update, delete: if isAdminPlanificacion();
     }
 
-    // Centro de Notificaciones Interno (todos los roles activos)
+    // Centro de Notificaciones Interno (vinculado por recipientUid, recipientEmail real o rol)
     match /notifications/{notifId} {
       allow read: if isActiveUser()
         && (isAdminPlanificacion()
-            || resource.data.recipientEmail == request.auth.token.email
-            || resource.data.recipientRole == userProfile().role);
+            || resource.data.recipientUid == request.auth.uid
+            || resource.data.recipientEmail == myEmail());
       allow create: if isActiveUser();
       allow update: if isActiveUser()
         && (isAdminPlanificacion()
-            || resource.data.recipientEmail == request.auth.token.email
-            || resource.data.recipientRole == userProfile().role);
+            || resource.data.recipientUid == request.auth.uid
+            || resource.data.recipientEmail == myEmail());
       allow delete: if isAdminPlanificacion();
     }
 
-    // Mensajería Interna (Admin, Auditores, Gerentes y Colaboradores)
+    // Mensajería Interna (vinculada por UID y correo real de remitente y destinatario)
     match /messages/{msgId} {
       allow read: if isActiveUser()
         && (isAdminPlanificacion()
-            || resource.data.senderEmail == request.auth.token.email
-            || resource.data.recipientEmail == request.auth.token.email);
+            || resource.data.senderUid == request.auth.uid
+            || resource.data.recipientUid == request.auth.uid
+            || resource.data.senderEmail == myEmail()
+            || resource.data.recipientEmail == myEmail());
       allow create: if isActiveUser();
       allow update: if isActiveUser()
-        && (isAdminPlanificacion() || resource.data.recipientEmail == request.auth.token.email);
+        && (isAdminPlanificacion()
+            || resource.data.recipientUid == request.auth.uid
+            || resource.data.recipientEmail == myEmail());
       allow delete: if isAdminPlanificacion();
     }
 
     // Repositorios Históricos
     match /orgChartHistory/{versionId} {
       allow read: if isAdminPlanificacion() || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
+        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId());
       allow create, delete: if isAdminPlanificacion();
       allow update: if false;
     }
 
     match /dcHistory/{versionId} {
       allow read: if isAdminPlanificacion() || isAuditor()
-        || (isGerenteArea() && resource.data.gerenciaId == userProfile().gerenciaId);
+        || (isGerenteArea() && resource.data.gerenciaId == userGerenciaId());
       allow create, delete: if isAdminPlanificacion();
       allow update: if false;
     }
