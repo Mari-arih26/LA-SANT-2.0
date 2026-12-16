@@ -2446,6 +2446,14 @@ export default function App() {
     <>
       <AppShell
         user={user}
+        gerenciaName={
+          user.gerenciaId
+            ? (() => {
+                const g = state.gerencias.find((x) => x.id === user.gerenciaId);
+                return g ? `${g.sigla} · ${g.name}` : null;
+              })()
+            : null
+        }
         activeRoute={activeRoute}
         onNavigate={handleNavigate}
         onLogout={handleLogout}

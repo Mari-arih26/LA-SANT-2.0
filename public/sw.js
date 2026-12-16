@@ -6,7 +6,7 @@
  *   Firebase Storage, sesiones privadas ni datos sensibles de colaboradores.
  */
 
-const STATIC_CACHE = 'lasante-gh-static-v2';
+const STATIC_CACHE = 'lasante-gh-static-v3';
 const PRECACHE_ASSETS = [
   '/manifest.webmanifest',
   '/logo-la-sante.png',
@@ -25,6 +25,7 @@ const BLOCKED_HOSTS = [
 ];
 
 const STATIC_EXT_REGEX = /\.(?:js|css|png|jpg|jpeg|svg|webp|woff2|woff|webmanifest|ico)$/i;
+const CODE_EXT_REGEX = /\.(?:js|css|webmanifest)$/i;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -65,6 +66,22 @@ self.addEventListener('fetch', (event) => {
   // Solo cachear recursos estáticos del mismo origen
   if (url.origin !== self.location.origin) return;
   if (!STATIC_EXT_REGEX.test(url.pathname)) return;
+
+  // Network-first para JS/CSS/manifest (garantiza que cada despliegue se refleje al instante)
+  if (CODE_EXT_REGEX.test(url.pathname)) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200 && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(STATIC_CACHE).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(req).then((cached) => {

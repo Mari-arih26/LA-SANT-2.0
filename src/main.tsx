@@ -15,8 +15,11 @@ createRoot(document.getElementById('root')!).render(
 // Registro limpio de Service Worker (solo caché de activos estáticos de la interfaz)
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {
-      // Silencioso en entornos que bloqueen SW
-    });
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {
+        // Silencioso en entornos que bloqueen SW
+      });
   });
 }
