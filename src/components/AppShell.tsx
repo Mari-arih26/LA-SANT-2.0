@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Network,
@@ -23,10 +23,15 @@ import {
   PlusSquare,
   CheckCheck,
   ShieldAlert,
+  ChevronDown,
+  Mail,
+  Building2,
+  MapPin,
+  Clock,
   type LucideIcon,
 } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
-import { ROLE_META, getPermissions, ROLES } from '../utils/rbac';
+import { ROLE_META, getPermissions, ROLES, formatRemainingTime } from '../utils/rbac';
 import {
   clearDeferredInstallPrompt,
   getDeferredInstallPrompt,
@@ -85,6 +90,7 @@ const NAV_ACCENT_BAR: Record<NavAccent, string> = {
 
 interface AppShellProps {
   user: UserProfile;
+  gerenciaName?: string | null;
   activeRoute: ModuleRoute;
   onNavigate: (route: ModuleRoute) => void;
   onLogout: () => void;
@@ -101,6 +107,7 @@ interface AppShellProps {
 
 export default function AppShell({
   user,
+  gerenciaName,
   activeRoute,
   onNavigate,
   onLogout,
@@ -117,6 +124,7 @@ export default function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(
     () => getDeferredInstallPrompt()
   );
@@ -124,6 +132,9 @@ export default function AppShell({
   const [isIosDevice, setIsIosDevice] = useState(false);
   const [isAndroidDevice, setIsAndroidDevice] = useState(false);
   const [isStandalone, setIsStandalone] = useState(() => isAppAlreadyInstalled());
+
+  const notifMenuRef = useRef<HTMLDivElement | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   const perms = getPermissions(user.role);
   const roleMeta = ROLE_META[user.role];
@@ -137,6 +148,30 @@ export default function AppShell({
       setDeferredInstallPrompt(prompt);
       if (installed) setIsStandalone(true);
     });
+  }, []);
+
+  useEffect(() => {
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
+        setProfileMenuOpen(false);
+      }
+      if (notifMenuRef.current && !notifMenuRef.current.contains(target)) {
+        setNotifOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProfileMenuOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const handleInstallClick = async () => {
@@ -179,10 +214,160 @@ export default function AppShell({
   };
 
   const renderNotifDotColor = (n: AppNotification) => {
-    if (n.type === 'audit') return 'bg-[#7C3AED]';
-    if (n.type === 'sign') return 'bg-[#059669]';
+    if (n.category === 'auditoria') return 'bg-[#7C3AED]';
+    if (n.category === 'firma_dc') return 'bg-[#059669]';
     return 'bg-[#2563EB]';
   };
+
+  const resolvedAreaLabel =
+    gerenciaName ??
+    (user.role === ROLES.ADMIN_PLANIFICACION || user.role === ROLES.ADMIN_CAPTACION
+      ? 'Corporativo (Todas las gerencias)'
+      : user.role === ROLES.AUDITOR_SGC
+        ? user.externalOrganization || 'Auditoría SGC / SGI'
+        : 'Sin gerencia asignada');
+
+  const renderProfileDropdown = () => (
+    <div ref={profileMenuRef} className="relative border-l border-slate-200/80 pl-2.5">
+      <button
+        type="button"
+        onClick={() => {
+          setProfileMenuOpen((open) => !open);
+          setNotifOpen(false);
+        }}
+        aria-haspopup="menu"
+        aria-expanded={profileMenuOpen}
+        aria-label="Información del usuario y cerrar sesión"
+        className={`ls-btn flex items-center gap-2.5 rounded-xl px-1.5 py-1 text-left transition ${
+          profileMenuOpen
+            ? 'bg-blue-500/8 ring-2 ring-blue-500/15'
+            : 'hover:bg-slate-100/80'
+        }`}
+      >
+        <div className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1E3A8A] to-[#2563EB] text-xs font-semibold text-white shadow-xs">
+          {initials}
+        </div>
+        <div className="hidden text-left leading-tight xl:block">
+          <div className="max-w-[190px] truncate text-[13px] font-semibold text-slate-900">
+            {user.displayName}
+          </div>
+          <div className="max-w-[190px] truncate text-[11.5px] text-slate-500">
+            {user.sede ?? 'Caracas'}
+          </div>
+        </div>
+        <ChevronDown
+          size={14}
+          className={`hidden shrink-0 text-slate-400 transition-transform duration-150 sm:block ${
+            profileMenuOpen ? 'rotate-180 text-[#1E3A8A]' : ''
+          }`}
+        />
+      </button>
+
+      {profileMenuOpen && (
+        <div
+          role="menu"
+          className="ls-popover ls-popover-in absolute top-12 right-0 z-50 w-[320px] max-w-[92vw] overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xl"
+        >
+          {/* Cabecera del usuario activo */}
+          <div className="border-b border-slate-100 bg-[#F8FAFD] px-4 py-3.5">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1E3A8A] to-[#2563EB] text-sm font-bold text-white shadow-xs">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[14px] font-bold text-slate-900">
+                  {user.displayName}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${roleMeta.badgeClass}`}
+                  >
+                    {roleMeta.shortLabel}
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#047857]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#059669]" /> En línea
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Detalles de la sesión iniciada */}
+          <div className="space-y-2.5 px-4 py-3.5 text-xs">
+            <div className="flex items-start gap-2.5">
+              <Mail size={14} className="mt-0.5 shrink-0 text-slate-400" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-400">Correo electrónico</div>
+                <div className="truncate font-medium text-slate-800">{user.email}</div>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5">
+              <Briefcase size={14} className="mt-0.5 shrink-0 text-slate-400" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-400">Cargo / Título</div>
+                <div className="font-medium text-slate-800">{user.title || roleMeta.label}</div>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5">
+              <Building2 size={14} className="mt-0.5 shrink-0 text-slate-400" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-400">Gerencia / Alcance</div>
+                <div className="font-medium text-slate-800">{resolvedAreaLabel}</div>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-2.5">
+              <MapPin size={14} className="mt-0.5 shrink-0 text-slate-400" />
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-400">Sede</div>
+                <div className="font-medium text-slate-800">
+                  {user.sede ?? 'PLANTA BOLEITA · Caracas'}
+                </div>
+              </div>
+            </div>
+
+            {user.accessExpiresAt && (
+              <div className="flex items-start gap-2.5 rounded-xl border border-violet-200/80 bg-violet-500/[0.05] px-2.5 py-2">
+                <Clock size={14} className="mt-0.5 shrink-0 text-[#6D28D9]" />
+                <div className="min-w-0">
+                  <div className="text-[11px] font-semibold text-[#6D28D9]">
+                    Vigencia de acceso temporal
+                  </div>
+                  <div className="tabular-nums text-[11.5px] font-medium text-slate-700">
+                    Hasta {new Date(user.accessExpiresAt).toLocaleDateString('es-VE')} ·{' '}
+                    {formatRemainingTime(user.accessExpiresAt)}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {user.lastLoginAt && (
+              <div className="tabular-nums border-t border-slate-100 pt-2 text-[11px] text-slate-400">
+                Sesión iniciada: {new Date(user.lastLoginAt).toLocaleString('es-VE')}
+              </div>
+            )}
+          </div>
+
+          {/* Acción de cerrar sesión */}
+          <div className="border-t border-slate-100 bg-[#F8FAFD] p-2.5">
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setProfileMenuOpen(false);
+                onLogout();
+              }}
+              className="ls-btn flex w-full items-center justify-center gap-2 rounded-xl border border-red-200/80 bg-white px-3 py-2 text-[13px] font-semibold text-[#B91C1C] transition hover:bg-red-50"
+            >
+              <LogOut size={14} /> Cerrar sesión
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   // Portal simplificado para Colaborador (Firma DC + Mensajería Interna)
   if (user.role === 'colaborador') {
@@ -229,10 +414,13 @@ export default function AppShell({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <div className="relative">
+            <div ref={notifMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => setNotifOpen((v) => !v)}
+                onClick={() => {
+                  setNotifOpen((v) => !v);
+                  setProfileMenuOpen(false);
+                }}
                 className="ls-btn relative inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                 aria-label="Centro de notificaciones"
                 aria-expanded={notifOpen}
@@ -286,17 +474,7 @@ export default function AppShell({
               )}
             </div>
 
-            <div className="hidden text-right sm:block">
-              <div className="text-[13px] font-semibold text-slate-900">{user.displayName}</div>
-              <div className="text-xs text-slate-500">{user.email}</div>
-            </div>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="ls-btn inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 hover:bg-slate-50"
-            >
-              <LogOut size={14} /> Salir
-            </button>
+            {renderProfileDropdown()}
           </div>
         </header>
 
@@ -557,10 +735,13 @@ export default function AppShell({
             </span>
 
             {/* Centro de Notificaciones con despliegue animado */}
-            <div className="relative">
+            <div ref={notifMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => setNotifOpen((o) => !o)}
+                onClick={() => {
+                  setNotifOpen((o) => !o);
+                  setProfileMenuOpen(false);
+                }}
                 className={`ls-btn relative inline-flex h-9.5 w-9.5 items-center justify-center rounded-xl border ${
                   notifOpen
                     ? 'border-blue-200 bg-blue-500/10 text-[#1E3A8A]'
@@ -645,15 +826,7 @@ export default function AppShell({
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 border-l border-slate-200/80 pl-2.5">
-              <div className="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#1E3A8A] to-[#2563EB] text-xs font-semibold text-white shadow-xs">
-                {initials}
-              </div>
-              <div className="hidden text-left leading-tight xl:block">
-                <div className="text-[13px] font-semibold text-slate-900">{user.displayName}</div>
-                <div className="text-[11.5px] text-slate-500">{user.sede ?? 'Caracas'}</div>
-              </div>
-            </div>
+            {renderProfileDropdown()}
           </div>
         </header>
 
