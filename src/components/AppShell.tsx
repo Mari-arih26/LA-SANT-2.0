@@ -27,12 +27,14 @@ import {
 } from 'lucide-react';
 import LaSanteLogo from './LaSanteLogo';
 import { ROLE_META, getPermissions, ROLES } from '../utils/rbac';
+import {
+  clearDeferredInstallPrompt,
+  getDeferredInstallPrompt,
+  isAppAlreadyInstalled,
+  subscribePwaInstall,
+  type BeforeInstallPromptEvent,
+} from '../utils/pwaInstall';
 import type { ActiveAuditSession, AppNotification, ModuleRoute, UserProfile } from '../types/hr';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
 
 type NavAccent = 'blue' | 'lilac' | 'emerald';
 
@@ -115,47 +117,46 @@ export default function AppShell({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [showIosGuide, setShowIosGuide] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(
+    () => getDeferredInstallPrompt()
+  );
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
   const [isIosDevice, setIsIosDevice] = useState(false);
-  const [isStandalone, setIsStandalone] = useState(false);
+  const [isAndroidDevice, setIsAndroidDevice] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(() => isAppAlreadyInstalled());
 
   const perms = getPermissions(user.role);
   const roleMeta = ROLE_META[user.role];
 
   useEffect(() => {
-    const standalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
-    setIsStandalone(standalone);
-
     const ua = window.navigator.userAgent;
     setIsIosDevice(/iPad|iPhone|iPod/.test(ua) && !('MSStream' in window));
+    setIsAndroidDevice(/Android/i.test(ua));
 
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
-    };
-    const handleInstalled = () => {
-      setDeferredInstallPrompt(null);
-      setIsStandalone(true);
-    };
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleInstalled);
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleInstalled);
-    };
+    return subscribePwaInstall((prompt, installed) => {
+      setDeferredInstallPrompt(prompt);
+      if (installed) setIsStandalone(true);
+    });
   }, []);
 
   const handleInstallClick = async () => {
-    if (deferredInstallPrompt) {
-      await deferredInstallPrompt.prompt();
-      await deferredInstallPrompt.userChoice;
-      setDeferredInstallPrompt(null);
-      return;
+    const promptEvent = deferredInstallPrompt ?? getDeferredInstallPrompt();
+    if (promptEvent) {
+      try {
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        clearDeferredInstallPrompt();
+        setDeferredInstallPrompt(null);
+        if (choice.outcome === 'accepted') {
+          setIsStandalone(true);
+        }
+        return;
+      } catch {
+        clearDeferredInstallPrompt();
+        setDeferredInstallPrompt(null);
+      }
     }
-    setShowIosGuide(true);
+    setShowInstallGuide(true);
   };
 
   const allowedNav = NAV_CATALOG.filter((item) => perms.modules.includes(item.id));
@@ -722,13 +723,13 @@ export default function AppShell({
         </main>
       </div>
 
-      {/* Guía discreta de instalación PWA */}
-      {showIosGuide && (
+      {/* Guía adaptada al dispositivo si el navegador no habilitó el diálogo automático */}
+      {showInstallGuide && (
         <div
           className="ls-modal-backdrop fixed inset-0 z-70 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
-          onClick={() => setShowIosGuide(false)}
+          onClick={() => setShowInstallGuide(false)}
         >
           <div
             className="ls-modal ls-modal-panel w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6"
@@ -736,38 +737,85 @@ export default function AppShell({
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h3 className="text-[16px] font-bold text-slate-900">Instalar aplicación</h3>
+                <h3 className="text-[16px] font-bold text-slate-900">
+                  {isIosDevice
+                    ? 'Instalar en iPhone o iPad'
+                    : isAndroidDevice
+                      ? 'Instalar en Android'
+                      : 'Instalar aplicación en tu PC'}
+                </h3>
                 <p className="mt-1 text-[13px] text-slate-600">
-                  Agregue La Santé Gestión Humana a su pantalla de inicio para acceso directo.
+                  {isIosDevice || isAndroidDevice
+                    ? 'Agregue La Santé Gestión Humana a su pantalla de inicio para acceso directo.'
+                    : 'Instale La Santé Gestión Humana como aplicación de escritorio en Chrome o Edge.'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setShowIosGuide(false)}
+                onClick={() => setShowInstallGuide(false)}
                 className="ls-btn rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 aria-label="Cerrar"
               >
                 <X size={18} />
               </button>
             </div>
-            <ol className="mt-4 space-y-2.5 text-[13.5px] text-slate-700">
-              <li className="flex items-start gap-2.5">
-                <Share size={15} className="mt-0.5 shrink-0 text-[#1E3A8A]" />
-                <span>
-                  En iPhone o iPad (Safari), pulse <strong>Compartir</strong> en la barra inferior.
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <PlusSquare size={15} className="mt-0.5 shrink-0 text-[#1E3A8A]" />
-                <span>
-                  Seleccione <strong>Agregar a pantalla de inicio</strong> y confirme.
-                </span>
-              </li>
-            </ol>
+
+            {isIosDevice ? (
+              <ol className="mt-4 space-y-2.5 text-[13.5px] text-slate-700">
+                <li className="flex items-start gap-2.5">
+                  <Share size={15} className="mt-0.5 shrink-0 text-[#1E3A8A]" />
+                  <span>
+                    En iPhone o iPad (Safari), pulse <strong>Compartir</strong> en la barra inferior.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <PlusSquare size={15} className="mt-0.5 shrink-0 text-[#1E3A8A]" />
+                  <span>
+                    Seleccione <strong>Agregar a pantalla de inicio</strong> y confirme.
+                  </span>
+                </li>
+              </ol>
+            ) : isAndroidDevice ? (
+              <ol className="mt-4 space-y-2.5 text-[13.5px] text-slate-700">
+                <li className="flex items-start gap-2.5">
+                  <Download size={15} className="mt-0.5 shrink-0 text-[#1E3A8A]" />
+                  <span>
+                    En Chrome, toque el menú <strong>⋮</strong> en la esquina superior derecha.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2.5">
+                  <PlusSquare size={15} className="mt-0.5 shrink-0 text-[#1E3A8A]" />
+                  <span>
+                    Seleccione <strong>Instalar aplicación</strong> (o <strong>Agregar a la pantalla principal</strong>).
+                  </span>
+                </li>
+              </ol>
+            ) : (
+              <div className="mt-4 space-y-3 text-[13.5px] text-slate-700">
+                <ol className="space-y-2.5">
+                  <li className="flex items-start gap-2.5">
+                    <Download size={15} className="mt-0.5 shrink-0 text-[#1E3A8A]" />
+                    <span>
+                      En <strong>Google Chrome</strong> o <strong>Microsoft Edge</strong>, haz clic en el ícono de <strong>Instalar</strong> ubicado a la derecha de la barra de direcciones (donde aparece la URL).
+                    </span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <PlusSquare size={15} className="mt-0.5 shrink-0 text-[#1E3A8A]" />
+                    <span>
+                      Si no aparece el ícono, abre el menú <strong>⋮</strong> (Chrome) o <strong>⋯</strong> (Edge) → <strong>Guardar y compartir</strong> (o <strong>Aplicaciones</strong>) → <strong>Instalar &quot;La Santé · Gestión Humana&quot;</strong>.
+                    </span>
+                  </li>
+                </ol>
+                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
+                  <strong>Nota:</strong> El navegador oculta la instalación automática si estás en modo <strong>Incógnito</strong>, si usas Firefox, o si la aplicación <strong>ya está instalada</strong> en tu PC (puedes abrirla desde el menú Inicio o el escritorio).
+                </div>
+              </div>
+            )}
+
             <div className="mt-5 flex justify-end">
               <button
                 type="button"
-                onClick={() => setShowIosGuide(false)}
+                onClick={() => setShowInstallGuide(false)}
                 className="ls-btn h-9 rounded-xl bg-[#1E3A8A] px-4 text-[13px] font-semibold text-white hover:bg-[#172554]"
               >
                 Entendido
